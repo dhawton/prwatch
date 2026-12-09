@@ -20,7 +20,7 @@
          padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center; padding:14px 18px;
            border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:1; }
-  h1 { font-size:20px; margin:0; }
+  h1 { font-size:20px; margin:0; cursor:pointer; -webkit-user-select:none; user-select:none; }
   .counts { display:flex; gap:10px; }
   .count { padding:2px 10px; border-radius:999px; font-weight:600; font-size:14px; border:1px solid currentColor; }
   .meta { color:var(--dim); font-size:13px; margin-left:auto; }
@@ -50,7 +50,7 @@
 </head>
 <body>
 <header>
-  <h1>My PRs</h1>
+  <h1 id="title" title="Tap to reload">My PRs</h1>
   <div class="counts" id="counts"></div>
   <div class="meta"><span class="live" id="live"></span><span id="meta">connecting…</span></div>
 </header>
@@ -203,6 +203,8 @@ function connect() {
   };
 }
 connect();
+// Tap the title for a full reload (home screen apps have no reload button).
+$("title").onclick = () => location.replace("/?r=" + Date.now());
 // Safari may restore a page from its back/forward cache; start it fresh.
 window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 setInterval(tick, 1000);
