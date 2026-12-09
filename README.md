@@ -5,9 +5,14 @@ colored by what it needs. Leave it open on a tablet or a spare screen.
 
 - Green: you can merge it now (you have write access and GitHub says it can merge)
 - Red: a check failed, or the branch has a merge conflict
+- Orange: someone commented and is waiting on your reply
 - Yellow: waiting on review or CI
 - Gray: still a draft
 - Blue: merged in the last 8 hours
+
+A PR needs a reply when someone else commented after your last comment or
+push, or has the last word in a review thread that is still open. Bots don't
+count. Red PRs and drafts keep their color and get a "reply needed" line.
 
 The server polls GitHub's GraphQL API and pushes each result to open pages over
 Server-Sent Events, so the page never reloads. It polls every 30 seconds and
@@ -36,6 +41,11 @@ Flags:
 - `-work-orgs` comma-separated GitHub orgs. Adds an All / Work / Personal switch:
   Work shows only PRs in those orgs, Personal the rest. Each screen remembers
   its own choice.
+- `-bots` logins that are bots but look like people, so their comments never
+  need a reply (default `istio-testing`). Logins ending in `-bot` or `[bot]`
+  are always skipped.
+- `-reply-every` how often to check comments (default `5m`). This query costs
+  more, so it runs less often than the rest.
 - `-once` print the list as JSON and exit
 
 There is no login, so anyone who can reach the address sees your PR titles,

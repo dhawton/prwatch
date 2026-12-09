@@ -33,6 +33,8 @@ func main() {
 	minInterval := flag.Duration("interval", 30*time.Second, "shortest time between GitHub polls")
 	gates := flag.String("review-context", "tide,policy-bot", "comma-separated status contexts that mean approval, not CI")
 	once := flag.Bool("once", false, "print the list as JSON and exit")
+	bots := flag.String("bots", "istio-testing", "comma-separated logins that are bots but look like people; their comments never need a reply")
+	replyEvery := flag.Duration("reply-every", 5*time.Minute, "how often to check for comments that need a reply")
 	work := flag.String("work-orgs", "", "comma-separated GitHub orgs; adds a Work button that shows only PRs in them")
 	flag.Parse()
 
@@ -41,6 +43,13 @@ func main() {
 		Token:        TokenSource,
 		MergedWindow: *window,
 		ReviewGates:  map[string]bool{},
+		Bots:         map[string]bool{},
+		ReplyEvery:   *replyEvery,
+	}
+	for _, b := range strings.Split(*bots, ",") {
+		if b = strings.TrimSpace(b); b != "" {
+			gh.Bots[strings.ToLower(b)] = true
+		}
 	}
 	for _, c := range strings.Split(*gates, ",") {
 		if c = strings.TrimSpace(c); c != "" {

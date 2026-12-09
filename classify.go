@@ -10,25 +10,39 @@ type Color string
 
 const (
 	Red    Color = "red"    // CI failed or merge conflict
+	Orange Color = "orange" // someone commented and waits on your reply
 	Yellow Color = "yellow" // waiting on review or CI
 	Green  Color = "green"  // ready to merge
 	Gray   Color = "gray"   // draft
 	Blue   Color = "blue"   // merged recently
 )
 
-// rank is the page order: ready to merge, failures, waiting, drafts, merged.
+// rank is the page order: ready to merge, failures, replies, waiting, drafts, merged.
 func (c Color) rank() int {
 	switch c {
 	case Green:
 		return 0
 	case Red:
 		return 1
-	case Yellow:
+	case Orange:
 		return 2
-	case Gray:
+	case Yellow:
 		return 3
+	case Gray:
+		return 4
 	}
-	return 4
+	return 5
+}
+
+// withReply turns a green or yellow PR orange when someone waits on your
+// reply; what it was waiting on moves to the detail line. Red and gray stay,
+// and the page marks them with a reply line instead.
+func withReply(c Color, status string, reply bool) (Color, string) {
+	if !reply || (c != Green && c != Yellow) {
+		return c, status
+	}
+	what, _, _ := strings.Cut(status, "\n")
+	return Orange, "reply needed\n" + what
 }
 
 // mergers are repo permissions that can press the merge button.

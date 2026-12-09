@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -73,6 +74,8 @@ type Row struct {
 	Opened time.Time `json:"opened"`
 	// StackedOn is the PR this one is stacked on, in the same repo.
 	StackedOn int `json:"stacked_on,omitempty"`
+	// Reply means someone commented and is waiting on you.
+	Reply bool `json:"reply,omitempty"`
 }
 
 type checkContext struct {
@@ -227,6 +230,13 @@ type GitHub struct {
 	Token        func() (string, error)
 	MergedWindow time.Duration
 	ReviewGates  map[string]bool
+	// Bots are logins (lower case) whose comments never need a reply.
+	Bots       map[string]bool
+	ReplyEvery time.Duration
+
+	replyMu  sync.Mutex
+	replyIDs map[string]bool
+	replyAt  time.Time
 }
 
 // TokenSource returns GITHUB_TOKEN or GH_TOKEN, else asks the gh CLI.
@@ -328,19 +338,29 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 	var details detailData
 	var reviews reviewData
 	var reviewErr error
-	done := make(chan struct{})
+	var replyIDs map[string]bool
+	var replyRL RateLimit
+	var wg sync.WaitGroup
+	wg.Add(2)
 	go func() {
-		defer close(done)
+		defer wg.Done()
 		reviewErr = g.gql(ctx, reviewQuery, map[string]any{"open": openQ}, &reviews)
 	}()
+	go func() {
+		defer wg.Done()
+		replyIDs, replyRL = g.replies(ctx, openQ)
+	}()
 	detailErr := g.gql(ctx, detailQuery, map[string]any{"open": openQ, "merged": mergedQ}, &details)
-	<-done
+	wg.Wait()
 	if err := errors.Join(detailErr, reviewErr); err != nil {
 		return nil, RateLimit{}, err
 	}
 	var rl RateLimit
 	rl.add(details.RateLimit)
 	rl.add(reviews.RateLimit)
+	if !replyRL.ResetAt.IsZero() {
+		rl.add(replyRL)
+	}
 
 	byID := map[string]*openPR{}
 	for _, pr := range details.Open.Nodes {
@@ -382,13 +402,14 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 			continue
 		}
 		color, status := Classify(*pr, g.ReviewGates)
-		rows = append(rows, Row{color, status, pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.CreatedAt, pr.StackedOn})
+		color, status = withReply(color, status, replyIDs[pr.ID])
+		rows = append(rows, Row{color, status, pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.CreatedAt, pr.StackedOn, replyIDs[pr.ID]})
 	}
 	for _, pr := range details.Merged.Nodes {
 		if pr == nil || pr.MergedAt == nil || pr.MergedAt.Before(since) {
 			continue
 		}
-		rows = append(rows, Row{Blue, "merged", pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.CreatedAt, 0})
+		rows = append(rows, Row{Blue, "merged", pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.CreatedAt, 0, false})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Color.rank() != rows[j].Color.rank() {
