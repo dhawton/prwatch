@@ -49,6 +49,7 @@
   td.pr a { color:var(--text); text-decoration:none; }
   td.pr a:hover { text-decoration:underline; }
   td.pr a.stk { color:var(--dim); margin-left:6px; white-space:nowrap; }
+  td.pr a.stk:not([href]) { text-decoration:none; cursor:default; }
   .red { color:var(--red); } .orange { color:var(--orange); } .yellow { color:var(--yellow); } .green { color:var(--green); } .gray { color:var(--gray); } .blue { color:var(--blue); }
   td.bar.red { background:var(--red); } td.bar.orange { background:var(--orange); } td.bar.yellow { background:var(--yellow); }
   td.bar.green { background:var(--green); } td.bar.gray { background:var(--gray); } td.bar.blue { background:var(--blue); }
@@ -120,7 +121,6 @@ function makeRow(r) {
   stk.className = "stk";
   stk.target = "_blank";
   stk.rel = "noopener";
-  stk.title = "go to the PR this one is stacked on";
   stk.hidden = true;
   pr.append(a, stk);
   tr.append(bar, status, pr, title);
@@ -129,7 +129,7 @@ function makeRow(r) {
 }
 
 // Change only what differs, so rows do not flicker and links stay put.
-function updateRow(tr, r, colorOf) {
+function updateRow(tr, r, colorOf, heads) {
   const { bar, status, head, detail, a, stk, title } = tr.refs;
   // The server sends "what\ndetail"; the first line is colored, the second dim.
   const [what, ...rest] = r.status.split("\n");
@@ -147,20 +147,26 @@ function updateRow(tr, r, colorOf) {
   if (a.textContent !== label) a.textContent = label;
   if (a.href !== r.url) a.href = r.url;
   if (title.textContent !== r.title) title.textContent = r.title;
-  // Stacked PRs name the PR below them, in that PR's color: [org/repo#800] s:793
-  const key = r.stacked_on ? r.stacked_on + " " + (colorOf.get(r.repo + "#" + r.stacked_on) || "") : "";
+  // Stacked PRs name the PR below them, in that PR's color: [org/repo#800] s:793.
+  // The bottom of a stack shows s:head, with no link.
+  const isHead = !r.stacked_on && heads.has(r.repo + "#" + r.number);
+  const key = r.stacked_on ? r.stacked_on + " " + (colorOf.get(r.repo + "#" + r.stacked_on) || "") : isHead ? "head" : "";
   if (stk.dataset.key !== key) {
     stk.dataset.key = key;
     stk.hidden = !key;
-    if (key) {
+    stk.removeAttribute("href");
+    delete stk.dataset.target;
+    if (r.stacked_on) {
       const n = document.createElement("span");
       n.textContent = r.stacked_on;
       n.className = colorOf.get(r.repo + "#" + r.stacked_on) || "";
       stk.replaceChildren("s:", n);
       stk.href = r.url.replace(/\/pull\/\d+$/, "/pull/" + r.stacked_on);
       stk.dataset.target = r.repo + "#" + r.stacked_on;
+      stk.title = "go to the PR this one is stacked on";
     } else {
-      stk.replaceChildren();
+      stk.replaceChildren(isHead ? "s:head" : "");
+      stk.title = isHead ? "bottom of a stack" : "";
     }
   }
   tr.classList.toggle("merged", r.color === "blue");
@@ -222,6 +228,7 @@ function apply(s) {
   $("modes").hidden = !orgs.size;
   for (const b of $("modes").children) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
   const colorOf = new Map((s.rows || []).map(r => [r.repo + "#" + r.number, r.color]));
+  const heads = new Set((s.rows || []).filter(r => r.stacked_on).map(r => r.repo + "#" + r.stacked_on));
   let rows = s.rows || [];
   if (m !== "all") rows = rows.filter(r => orgs.has(r.repo.split("/")[0].toLowerCase()) === (m === "work"));
   const body = $("rows");
@@ -235,7 +242,7 @@ function apply(s) {
     let tr = trs.get(key);
     const isNew = !tr;
     if (isNew) { tr = makeRow(r); trs.set(key, tr); }
-    const changed = updateRow(tr, r, colorOf);
+    const changed = updateRow(tr, r, colorOf, heads);
     if (!first && (isNew || changed)) {
       tr.classList.remove("changed");
       void tr.offsetWidth;  // restart the animation
