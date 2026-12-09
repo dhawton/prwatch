@@ -9,7 +9,7 @@
 <title>My PRs</title>
 <style>
   :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --text:#e6edf3; --dim:#8b949e;
-          --red:#f85149; --yellow:#d29922; --green:#3fb950; --blue:#58a6ff; }
+          --red:#f85149; --yellow:#d29922; --green:#3fb950; --gray:#8b949e; --blue:#58a6ff; }
   * { box-sizing: border-box; }
   /* Scroll up and down only: nothing may be wider than the screen. */
   html, body { overflow-x: hidden; overscroll-behavior-x: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -39,9 +39,9 @@
   td.pr { font-variant-numeric: tabular-nums; }
   td.pr a { color:var(--text); text-decoration:none; }
   td.pr a:hover { text-decoration:underline; }
-  .red { color:var(--red); } .yellow { color:var(--yellow); } .green { color:var(--green); } .blue { color:var(--blue); }
+  .red { color:var(--red); } .yellow { color:var(--yellow); } .green { color:var(--green); } .gray { color:var(--gray); } .blue { color:var(--blue); }
   td.bar.red { background:var(--red); } td.bar.yellow { background:var(--yellow); }
-  td.bar.green { background:var(--green); } td.bar.blue { background:var(--blue); }
+  td.bar.green { background:var(--green); } td.bar.gray { background:var(--gray); } td.bar.blue { background:var(--blue); }
   tr.merged td.title { color:var(--dim); }
   @keyframes flash { from { background:#2d333b; } to { background:transparent; } }
   tr.changed { animation: flash 2.5s ease-out; }
@@ -75,7 +75,7 @@ function reloadIfStale(ui) {
   location.replace("/?v=" + ui);
   return true;
 }
-const COLORS = ["green", "red", "yellow", "blue"];
+const COLORS = ["green", "red", "yellow", "gray", "blue"];
 const trs = new Map();   // "owner/repo#123" -> <tr>
 let state = null;
 let first = true;
@@ -136,7 +136,7 @@ function apply(s) {
   const rows = s.rows || [];
   const body = $("rows");
   const seen = new Set();
-  const counts = { green: 0, red: 0, yellow: 0, blue: 0 };
+  const counts = { green: 0, red: 0, yellow: 0, gray: 0, blue: 0 };
   let prev = null;
   for (const r of rows) {
     const key = r.repo + "#" + r.number;

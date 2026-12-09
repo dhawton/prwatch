@@ -34,6 +34,8 @@ func TestClassify(t *testing.T) {
 	conflict.Mergeable = "CONFLICTING"
 	draft := pr("APPROVED")
 	draft.IsDraft = true
+	draftFailed := pr("", run("e2e", "COMPLETED", "FAILURE"))
+	draftFailed.IsDraft = true
 	behind := pr("APPROVED", run("build", "COMPLETED", "SUCCESS"))
 	behind.MergeStateStatus = "BEHIND"
 	blocked := pr("APPROVED")
@@ -82,7 +84,8 @@ func TestClassify(t *testing.T) {
 		{"failed check run", pr("APPROVED", run("e2e", "COMPLETED", "FAILURE"), run("lint", "COMPLETED", "SUCCESS")), Red, "CI failed\ne2e"},
 		{"failed status beats review", pr("REVIEW_REQUIRED", status("ci/prow/unit", "ERROR"), run("x", "COMPLETED", "TIMED_OUT")), Red, "CI failed\nci/prow/unit +1"},
 		{"conflict", conflict, Red, "merge conflict"},
-		{"draft", draft, Yellow, "draft"},
+		{"draft", draft, Gray, "draft"},
+		{"draft stays gray when CI fails", draftFailed, Gray, "draft\nCI failed"},
 		{"changes requested", pr("CHANGES_REQUESTED"), Yellow, "changes requested"},
 		{"pushed after the change request", pushedAfter, Yellow, "re-review needed"},
 		{"no push since the change request", notPushed, Yellow, "changes requested"},

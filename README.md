@@ -5,7 +5,8 @@ colored by what it needs. Leave it open on a tablet or a spare screen.
 
 - Green: you can merge it now (you have write access and GitHub says it can merge)
 - Red: a check failed, or the branch has a merge conflict
-- Yellow: waiting on review, CI, or still a draft
+- Yellow: waiting on review or CI
+- Gray: still a draft
 - Blue: merged in the last 8 hours
 
 The server polls GitHub's GraphQL API and pushes each result to open pages over
