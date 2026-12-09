@@ -71,6 +71,8 @@ type Row struct {
 	Title  string    `json:"title"`
 	URL    string    `json:"url"`
 	When   time.Time `json:"when"`
+	// StackedOn is the PR this one is stacked on, in the same repo.
+	StackedOn int `json:"stacked_on,omitempty"`
 }
 
 type checkContext struct {
@@ -100,8 +102,8 @@ type openPR struct {
 	MergeStateStatus string    `json:"mergeStateStatus"`
 	UpdatedAt        time.Time `json:"updatedAt"`
 	Repository       repoRef   `json:"repository"`
-	// StackedOn is "#N" when the PR targets open PR #N's branch.
-	StackedOn     string `json:"-"`
+	// StackedOn is N when the PR targets open PR #N's branch.
+	StackedOn     int `json:"-"`
 	LatestReviews struct {
 		Nodes []review `json:"nodes"`
 	} `json:"latestReviews"`
@@ -379,13 +381,13 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 			continue
 		}
 		color, status := Classify(*pr, g.ReviewGates)
-		rows = append(rows, Row{color, status, pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.UpdatedAt})
+		rows = append(rows, Row{color, status, pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.UpdatedAt, pr.StackedOn})
 	}
 	for _, pr := range details.Merged.Nodes {
 		if pr == nil || pr.MergedAt == nil || pr.MergedAt.Before(since) {
 			continue
 		}
-		rows = append(rows, Row{Blue, "merged", pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, *pr.MergedAt})
+		rows = append(rows, Row{Blue, "merged", pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, *pr.MergedAt, 0})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Color.rank() != rows[j].Color.rank() {
@@ -411,7 +413,7 @@ func markStacked(prs []*openPR) {
 			continue
 		}
 		if n := heads[pr.Repository.NameWithOwner+"\x00"+pr.BaseRefName]; n != 0 && n != pr.Number {
-			pr.StackedOn = fmt.Sprintf("#%d", n)
+			pr.StackedOn = n
 		}
 	}
 }

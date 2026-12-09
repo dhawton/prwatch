@@ -47,9 +47,9 @@ func TestClassify(t *testing.T) {
 	computing := pr("APPROVED")
 	computing.MergeStateStatus = "UNKNOWN"
 	stacked := pr("")
-	stacked.StackedOn = "#793"
+	stacked.StackedOn = 793
 	stackedCI := pr("", run("e2e", "IN_PROGRESS", ""))
-	stackedCI.StackedOn = "#793"
+	stackedCI.StackedOn = 793
 
 	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	cr := func(login string, at time.Time) review {
@@ -157,10 +157,10 @@ func TestMarkStacked(t *testing.T) {
 	markStacked([]*openPR{parent, child, orphan, otherRepo, nil})
 	for _, c := range []struct {
 		p    *openPR
-		want string
-	}{{parent, ""}, {child, "#793"}, {orphan, ""}, {otherRepo, ""}} {
+		want int
+	}{{parent, 0}, {child, 793}, {orphan, 0}, {otherRepo, 0}} {
 		if c.p.StackedOn != c.want {
-			t.Errorf("#%d: got %q, want %q", c.p.Number, c.p.StackedOn, c.want)
+			t.Errorf("#%d: got %d, want %d", c.p.Number, c.p.StackedOn, c.want)
 		}
 	}
 }

@@ -115,8 +115,8 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 	if pr.ReviewDecision == "REVIEW_REQUIRED" || gatePending {
 		return Yellow, "review needed" + ci
 	}
-	if pr.StackedOn != "" {
-		return Yellow, "stacked on " + pr.StackedOn + ci
+	if pr.StackedOn != 0 {
+		return Yellow, fmt.Sprintf("stacked on #%d", pr.StackedOn) + ci
 	}
 	if len(pending) > 0 {
 		return Yellow, "CI running"
