@@ -25,7 +25,7 @@ query($open: String!, $merged: String!) {
   rateLimit { cost remaining resetAt }
   open: search(query: $open, type: ISSUE, first: 100) {
     nodes { ... on PullRequest {
-      id number title url isDraft updatedAt
+      id number title url isDraft updatedAt baseRefName headRefName
       repository { nameWithOwner viewerPermission }
       latestReviews(first: 30) { nodes { state submittedAt author { login } } }
       reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
@@ -93,12 +93,16 @@ type openPR struct {
 	Title            string    `json:"title"`
 	URL              string    `json:"url"`
 	IsDraft          bool      `json:"isDraft"`
+	BaseRefName      string    `json:"baseRefName"`
+	HeadRefName      string    `json:"headRefName"`
 	ReviewDecision   string    `json:"reviewDecision"`
 	Mergeable        string    `json:"mergeable"`
 	MergeStateStatus string    `json:"mergeStateStatus"`
 	UpdatedAt        time.Time `json:"updatedAt"`
 	Repository       repoRef   `json:"repository"`
-	LatestReviews    struct {
+	// StackedOn is "#N" when the PR targets open PR #N's branch.
+	StackedOn     string `json:"-"`
+	LatestReviews struct {
 		Nodes []review `json:"nodes"`
 	} `json:"latestReviews"`
 	ReviewRequests struct {
@@ -347,6 +351,8 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 		}
 	}
 
+	markStacked(details.Open.Nodes)
+
 	// Only PRs that pass everything else need the slow merge state.
 	var ids []string
 	for id, pr := range byID {
@@ -388,4 +394,24 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 		return rows[i].When.After(rows[j].When)
 	})
 	return rows, rl, nil
+}
+
+// markStacked sets StackedOn for PRs whose base is another open PR's branch.
+// Branch rules (required reviews) don't cover those branches, so GitHub calls
+// them clean with no review. Release branches are not touched.
+func markStacked(prs []*openPR) {
+	heads := map[string]int{}
+	for _, pr := range prs {
+		if pr != nil {
+			heads[pr.Repository.NameWithOwner+"\x00"+pr.HeadRefName] = pr.Number
+		}
+	}
+	for _, pr := range prs {
+		if pr == nil || pr.BaseRefName == "" {
+			continue
+		}
+		if n := heads[pr.Repository.NameWithOwner+"\x00"+pr.BaseRefName]; n != 0 && n != pr.Number {
+			pr.StackedOn = fmt.Sprintf("#%d", n)
+		}
+	}
 }

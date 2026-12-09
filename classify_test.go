@@ -44,6 +44,10 @@ func TestClassify(t *testing.T) {
 	admin.Repository.ViewerPermission = "ADMIN"
 	computing := pr("APPROVED")
 	computing.MergeStateStatus = "UNKNOWN"
+	stacked := pr("")
+	stacked.StackedOn = "#793"
+	stackedCI := pr("", run("e2e", "IN_PROGRESS", ""))
+	stackedCI.StackedOn = "#793"
 
 	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	cr := func(login string, at time.Time) review {
@@ -98,6 +102,8 @@ func TestClassify(t *testing.T) {
 		{"clean but read-only", readOnly, Yellow, "waiting for maintainer to merge"},
 		{"admin and clean", admin, Green, "ready to merge"},
 		{"mergeability not known yet", computing, Yellow, "checking mergeability"},
+		{"stacked PR is never ready, even when clean", stacked, Yellow, "stacked on #793"},
+		{"stacked PR with CI running", stackedCI, Yellow, "stacked on #793\nCI running"},
 	}
 	for _, c := range cases {
 		color, s := Classify(c.in, gates)
@@ -131,6 +137,27 @@ func TestRankOrder(t *testing.T) {
 	for i := 1; i < len(want); i++ {
 		if want[i-1].rank() >= want[i].rank() {
 			t.Errorf("%s should sort before %s", want[i-1], want[i])
+		}
+	}
+}
+
+func TestMarkStacked(t *testing.T) {
+	mk := func(repo string, n int, base, head string) *openPR {
+		p := &openPR{Number: n, BaseRefName: base, HeadRefName: head}
+		p.Repository.NameWithOwner = repo
+		return p
+	}
+	parent := mk("o/a", 793, "main", "run")
+	child := mk("o/a", 800, "run", "scans")
+	orphan := mk("o/a", 801, "release-1.2", "fix")
+	otherRepo := mk("o/b", 5, "run", "x")
+	markStacked([]*openPR{parent, child, orphan, otherRepo, nil})
+	for _, c := range []struct {
+		p    *openPR
+		want string
+	}{{parent, ""}, {child, "#793"}, {orphan, ""}, {otherRepo, ""}} {
+		if c.p.StackedOn != c.want {
+			t.Errorf("#%d: got %q, want %q", c.p.Number, c.p.StackedOn, c.want)
 		}
 	}
 }
