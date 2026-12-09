@@ -53,7 +53,7 @@ func NewPoller(gh *GitHub, minInterval time.Duration) *Poller {
 	return &Poller{
 		GH:          gh,
 		MinInterval: minInterval,
-		ErrInterval: 2 * time.Minute,
+		ErrInterval: 45 * time.Second,
 		RateFloor:   300,
 		subs:        map[chan Snapshot]struct{}{},
 	}

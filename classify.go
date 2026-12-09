@@ -31,6 +31,10 @@ func (c Color) rank() int {
 // mergers are repo permissions that can press the merge button.
 var mergers = map[string]bool{"ADMIN": true, "MAINTAIN": true, "WRITE": true}
 
+// statusCheckingMerge means the PR passes everything but its merge state is
+// not known yet.
+const statusCheckingMerge = "checking mergeability"
+
 var failConclusions = map[string]bool{
 	"FAILURE": true, "TIMED_OUT": true, "STARTUP_FAILURE": true, "ACTION_REQUIRED": true,
 }
@@ -112,5 +116,5 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 	case "BLOCKED":
 		return Yellow, "blocked by branch rules"
 	}
-	return Yellow, "checking mergeability"
+	return Yellow, statusCheckingMerge
 }

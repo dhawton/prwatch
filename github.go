@@ -16,12 +16,16 @@ import (
 
 const graphqlURL = "https://api.github.com/graphql"
 
-const prQuery = `
+// GitHub computes reviewDecision and mergeStateStatus on the fly, and one query
+// asking for all of it runs close to GitHub's 10 second limit (504). So we ask
+// in pieces: details and review state in parallel, then the slow merge state
+// only for the PRs that could be ready to merge.
+const detailQuery = `
 query($open: String!, $merged: String!) {
   rateLimit { cost remaining resetAt }
   open: search(query: $open, type: ISSUE, first: 100) {
     nodes { ... on PullRequest {
-      number title url isDraft reviewDecision mergeable mergeStateStatus updatedAt
+      id number title url isDraft updatedAt
       repository { nameWithOwner viewerPermission }
       latestReviews(first: 30) { nodes { state submittedAt author { login } } }
       reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
@@ -35,6 +39,20 @@ query($open: String!, $merged: String!) {
   merged: search(query: $merged, type: ISSUE, first: 50) {
     nodes { ... on PullRequest { number title url mergedAt repository { nameWithOwner } } }
   }
+}`
+
+const reviewQuery = `
+query($open: String!) {
+  rateLimit { cost remaining resetAt }
+  open: search(query: $open, type: ISSUE, first: 100) {
+    nodes { ... on PullRequest { id reviewDecision mergeable } }
+  }
+}`
+
+const mergeStateQuery = `
+query($ids: [ID!]!) {
+  rateLimit { cost remaining resetAt }
+  nodes(ids: $ids) { ... on PullRequest { id mergeStateStatus } }
 }`
 
 // RateLimit is GitHub's GraphQL budget after the last call.
@@ -70,6 +88,7 @@ type repoRef struct {
 }
 
 type openPR struct {
+	ID               string    `json:"id"`
 	Number           int       `json:"number"`
 	Title            string    `json:"title"`
 	URL              string    `json:"url"`
@@ -158,19 +177,41 @@ type mergedPR struct {
 	Repository repoRef    `json:"repository"`
 }
 
-type queryResponse struct {
-	Data struct {
-		RateLimit RateLimit `json:"rateLimit"`
-		Open      struct {
-			Nodes []*openPR `json:"nodes"`
-		} `json:"open"`
-		Merged struct {
-			Nodes []*mergedPR `json:"nodes"`
-		} `json:"merged"`
-	} `json:"data"`
-	Errors []struct {
-		Message string `json:"message"`
-	} `json:"errors"`
+type detailData struct {
+	RateLimit RateLimit `json:"rateLimit"`
+	Open      struct {
+		Nodes []*openPR `json:"nodes"`
+	} `json:"open"`
+	Merged struct {
+		Nodes []*mergedPR `json:"nodes"`
+	} `json:"merged"`
+}
+
+type reviewData struct {
+	RateLimit RateLimit `json:"rateLimit"`
+	Open      struct {
+		Nodes []struct {
+			ID             string `json:"id"`
+			ReviewDecision string `json:"reviewDecision"`
+			Mergeable      string `json:"mergeable"`
+		} `json:"nodes"`
+	} `json:"open"`
+}
+
+type mergeStateData struct {
+	RateLimit RateLimit `json:"rateLimit"`
+	Nodes     []struct {
+		ID               string `json:"id"`
+		MergeStateStatus string `json:"mergeStateStatus"`
+	} `json:"nodes"`
+}
+
+// add folds another call into the budget: costs add up, remaining is the latest.
+func (r *RateLimit) add(o RateLimit) {
+	r.Cost += o.Cost
+	if r.ResetAt.IsZero() || o.Remaining < r.Remaining {
+		r.Remaining, r.ResetAt = o.Remaining, o.ResetAt
+	}
 }
 
 // GitHub fetches and classifies the viewer's PRs.
@@ -195,24 +236,42 @@ func TokenSource() (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// Fetch returns rows sorted green, red, yellow, blue, newest first inside each color.
-func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
-	since := time.Now().UTC().Add(-g.MergedWindow)
-	vars := map[string]string{
-		"open":   "is:pr is:open author:@me archived:false",
-		"merged": "is:pr is:merged author:@me merged:>=" + since.Format("2006-01-02T15:04:05") + "+00:00",
+// errRetry marks a failure worth one more try: a timeout or 502/503/504.
+type errRetry struct{ error }
+
+// gql runs one query into out, retrying once after a short wait when GitHub
+// times out.
+func (g *GitHub) gql(ctx context.Context, query string, vars map[string]any, out any) error {
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(2 * time.Second):
+			}
+		}
+		err = g.gqlOnce(ctx, query, vars, out)
+		var retry errRetry
+		if !errors.As(err, &retry) {
+			return err
+		}
 	}
-	body, err := json.Marshal(map[string]any{"query": prQuery, "variables": vars})
+	return err
+}
+
+func (g *GitHub) gqlOnce(ctx context.Context, query string, vars map[string]any, out any) error {
+	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
 	if err != nil {
-		return nil, RateLimit{}, err
+		return err
 	}
 	token, err := g.Token()
 	if err != nil {
-		return nil, RateLimit{}, err
+		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, graphqlURL, bytes.NewReader(body))
 	if err != nil {
-		return nil, RateLimit{}, err
+		return err
 	}
 	req.Header.Set("Authorization", "bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
@@ -220,29 +279,103 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 
 	resp, err := g.HTTP.Do(req)
 	if err != nil {
-		return nil, RateLimit{}, err
+		if ctx.Err() != nil {
+			return err
+		}
+		return errRetry{err}
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, RateLimit{}, fmt.Errorf("github: %s", resp.Status)
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return errRetry{fmt.Errorf("github: %s", resp.Status)}
+	default:
+		return fmt.Errorf("github: %s", resp.Status)
 	}
-	var qr queryResponse
-	if err := json.NewDecoder(resp.Body).Decode(&qr); err != nil {
-		return nil, RateLimit{}, fmt.Errorf("github: decode: %w", err)
+	var r struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
-	if len(qr.Errors) > 0 {
-		return nil, qr.Data.RateLimit, fmt.Errorf("github: %s", qr.Errors[0].Message)
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return fmt.Errorf("github: decode: %w", err)
+	}
+	if len(r.Errors) > 0 {
+		err := fmt.Errorf("github: %s", r.Errors[0].Message)
+		if strings.Contains(strings.ToLower(r.Errors[0].Message), "timeout") ||
+			strings.Contains(strings.ToLower(r.Errors[0].Message), "timed out") {
+			return errRetry{err}
+		}
+		return err
+	}
+	return json.Unmarshal(r.Data, out)
+}
+
+// Fetch returns rows sorted green, red, yellow, blue, newest first inside each color.
+func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
+	since := time.Now().UTC().Add(-g.MergedWindow)
+	openQ := "is:pr is:open author:@me archived:false"
+	mergedQ := "is:pr is:merged author:@me merged:>=" + since.Format("2006-01-02T15:04:05") + "+00:00"
+
+	var details detailData
+	var reviews reviewData
+	var reviewErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reviewErr = g.gql(ctx, reviewQuery, map[string]any{"open": openQ}, &reviews)
+	}()
+	detailErr := g.gql(ctx, detailQuery, map[string]any{"open": openQ, "merged": mergedQ}, &details)
+	<-done
+	if err := errors.Join(detailErr, reviewErr); err != nil {
+		return nil, RateLimit{}, err
+	}
+	var rl RateLimit
+	rl.add(details.RateLimit)
+	rl.add(reviews.RateLimit)
+
+	byID := map[string]*openPR{}
+	for _, pr := range details.Open.Nodes {
+		if pr != nil && pr.ID != "" {
+			byID[pr.ID] = pr
+		}
+	}
+	for _, r := range reviews.Open.Nodes {
+		if pr := byID[r.ID]; pr != nil {
+			pr.ReviewDecision, pr.Mergeable = r.ReviewDecision, r.Mergeable
+		}
+	}
+
+	// Only PRs that pass everything else need the slow merge state.
+	var ids []string
+	for id, pr := range byID {
+		if _, s := Classify(*pr, g.ReviewGates); s == statusCheckingMerge {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > 0 {
+		var states mergeStateData
+		if err := g.gql(ctx, mergeStateQuery, map[string]any{"ids": ids}, &states); err != nil {
+			return nil, rl, err
+		}
+		rl.add(states.RateLimit)
+		for _, n := range states.Nodes {
+			if pr := byID[n.ID]; pr != nil {
+				pr.MergeStateStatus = n.MergeStateStatus
+			}
+		}
 	}
 
 	var rows []Row
-	for _, pr := range qr.Data.Open.Nodes {
+	for _, pr := range details.Open.Nodes {
 		if pr == nil || pr.Number == 0 {
 			continue
 		}
 		color, status := Classify(*pr, g.ReviewGates)
 		rows = append(rows, Row{color, status, pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.UpdatedAt})
 	}
-	for _, pr := range qr.Data.Merged.Nodes {
+	for _, pr := range details.Merged.Nodes {
 		if pr == nil || pr.MergedAt == nil || pr.MergedAt.Before(since) {
 			continue
 		}
@@ -254,5 +387,5 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 		}
 		return rows[i].When.After(rows[j].When)
 	})
-	return rows, qr.Data.RateLimit, nil
+	return rows, rl, nil
 }
