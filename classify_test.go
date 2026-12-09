@@ -73,6 +73,12 @@ func TestClassify(t *testing.T) {
 	reRequested.ReviewRequests.Nodes[0].RequestedReviewer.Login = "nik"
 	hiddenReRequest := pr("CHANGES_REQUESTED")
 	hiddenReRequest.ReviewRequests = reRequested.ReviewRequests
+	noRuleAsked := pr("")
+	noRuleAsked.ReviewRequests = reRequested.ReviewRequests
+	noRuleAskedReadOnly := noRuleAsked
+	noRuleAskedReadOnly.Repository.ViewerPermission = "READ"
+	noRuleApproved := noRuleAsked
+	noRuleApproved.LatestReviews.Nodes = []review{{State: "APPROVED"}}
 	oneOfTwo := withHead(pr("CHANGES_REQUESTED"), t0.Add(time.Hour), cr("nik", t0), cr("ravi", t0.Add(2*time.Hour)))
 
 	cases := []struct {
@@ -100,6 +106,9 @@ func TestClassify(t *testing.T) {
 		{"passed gate is ready", pr("", status("policy-bot", "SUCCESS"), status("tide", "SUCCESS")), Green, "ready to merge"},
 		{"skipped and neutral are not failures", pr("", run("a", "COMPLETED", "SKIPPED"), run("b", "COMPLETED", "NEUTRAL")), Green, "ready to merge"},
 		{"no checks, no review rule", pr(""), Green, "ready to merge"},
+		{"no review rule but a review was asked for", noRuleAsked, Yellow, "review needed"},
+		{"no review rule, asked, read-only", noRuleAskedReadOnly, Yellow, "review needed"},
+		{"no review rule, asked, and one approval", noRuleApproved, Green, "ready to merge"},
 		{"approved but behind", behind, Yellow, "behind base"},
 		{"approved but blocked (code owners)", blocked, Yellow, "blocked by branch rules"},
 		{"clean but read-only", readOnly, Yellow, "waiting for maintainer to merge"},

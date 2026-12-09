@@ -112,7 +112,7 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 	if pr.ReviewDecision == "CHANGES_REQUESTED" || gateFailed {
 		return Yellow, "changes requested" + ci
 	}
-	if pr.ReviewDecision == "REVIEW_REQUIRED" || gatePending {
+	if pr.ReviewDecision == "REVIEW_REQUIRED" || gatePending || pr.reviewAsked() {
 		return Yellow, "review needed" + ci
 	}
 	if pr.StackedOn != 0 {
@@ -134,4 +134,19 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 		return Yellow, "blocked by branch rules"
 	}
 	return Yellow, statusCheckingMerge
+}
+
+// reviewAsked is for repos with no review rule, where GitHub reports no
+// review decision: an open review request and no approval yet still means
+// the PR waits on a review.
+func (p openPR) reviewAsked() bool {
+	if p.ReviewDecision != "" || len(p.ReviewRequests.Nodes) == 0 {
+		return false
+	}
+	for _, r := range p.LatestReviews.Nodes {
+		if r.State == "APPROVED" {
+			return false
+		}
+	}
+	return true
 }
