@@ -11,6 +11,9 @@
   :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --text:#e6edf3; --dim:#8b949e;
           --red:#f85149; --yellow:#d29922; --green:#3fb950; --blue:#58a6ff; }
   * { box-sizing: border-box; }
+  /* Scroll up and down only: nothing may be wider than the screen. */
+  html, body { overflow-x: hidden; overscroll-behavior-x: none; }
+  body { touch-action: pan-y pinch-zoom; }
   body { margin:0; background:var(--bg); color:var(--text);
          font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
          padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -23,12 +26,13 @@
   .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--dim); margin-right:6px; }
   .live.on { background:var(--green); }
   .err { background:#3d1214; color:#ffa198; padding:8px 18px; font-size:14px; display:none; }
-  table { width:100%; border-collapse:collapse; }
+  table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  col.status { width:30%; } col.pr { width:32%; }
   th { text-align:left; color:var(--dim); font-weight:500; font-size:13px; padding:8px 12px;
        border-bottom:1px solid var(--line); }
-  td { padding:12px; border-bottom:1px solid var(--line); vertical-align:top; }
-  td.status { white-space:nowrap; font-weight:600; border-left:5px solid; }
-  td.pr { white-space:nowrap; font-variant-numeric: tabular-nums; }
+  td { padding:12px; border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
+  td.status { font-weight:600; border-left:5px solid; }
+  td.pr { font-variant-numeric: tabular-nums; }
   td.pr a { color:var(--text); text-decoration:none; }
   td.pr a:hover { text-decoration:underline; }
   .red { color:var(--red); } .yellow { color:var(--yellow); } .green { color:var(--green); } .blue { color:var(--blue); }
@@ -48,6 +52,7 @@
 </header>
 <div class="err" id="err"></div>
 <table>
+  <colgroup><col class="status"><col class="pr"><col></colgroup>
   <thead><tr><th>Status</th><th>PR</th><th>Title</th></tr></thead>
   <tbody id="rows"></tbody>
 </table>
