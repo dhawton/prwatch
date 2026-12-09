@@ -120,7 +120,7 @@ function makeRow(r) {
   stk.className = "stk";
   stk.target = "_blank";
   stk.rel = "noopener";
-  stk.title = "stacked on this PR";
+  stk.title = "go to the PR this one is stacked on";
   stk.hidden = true;
   pr.append(a, stk);
   tr.append(bar, status, pr, title);
@@ -158,6 +158,7 @@ function updateRow(tr, r, colorOf) {
       n.className = colorOf.get(r.repo + "#" + r.stacked_on) || "";
       stk.replaceChildren("s:", n);
       stk.href = r.url.replace(/\/pull\/\d+$/, "/pull/" + r.stacked_on);
+      stk.dataset.target = r.repo + "#" + r.stacked_on;
     } else {
       stk.replaceChildren();
     }
@@ -171,13 +172,28 @@ $("counts").addEventListener("click", e => {
   const btn = e.target.closest("button.count");
   if (!btn) return;
   const tr = [...$("rows").children].find(t => t.refs && t.refs.status.dataset.color === btn.dataset.color);
-  if (!tr) return;
+  if (tr) scrollToRow(tr);
+});
+
+// Scroll a row to just below the sticky header and flash it.
+function scrollToRow(tr) {
   const top = tr.getBoundingClientRect().top + window.scrollY - document.querySelector("header").offsetHeight;
   const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   window.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
   tr.classList.remove("changed");
   void tr.offsetWidth;
   tr.classList.add("changed");
+}
+
+// s:793 jumps to #793's row. If that row is not on the page, the link opens the PR.
+$("rows").addEventListener("click", e => {
+  const a = e.target.closest("a.stk");
+  if (!a) return;
+  const tr = trs.get(a.dataset.target);
+  if (tr && tr.isConnected) {
+    e.preventDefault();
+    scrollToRow(tr);
+  }
 });
 
 $("top").addEventListener("click", () => {
