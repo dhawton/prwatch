@@ -148,7 +148,7 @@ function updateRow(tr, r, colorOf, heads) {
   if (a.href !== r.url) a.href = r.url;
   if (title.textContent !== r.title) title.textContent = r.title;
   // Stacked PRs name the PR below them, in that PR's color: [org/repo#800] s:793.
-  // The bottom of a stack shows s:head, with no link.
+  // The bottom of a stack shows s:bottom, with no link.
   const isHead = !r.stacked_on && heads.has(r.repo + "#" + r.number);
   const key = r.stacked_on ? r.stacked_on + " " + (colorOf.get(r.repo + "#" + r.stacked_on) || "") : isHead ? "head" : "";
   if (stk.dataset.key !== key) {
@@ -165,7 +165,7 @@ function updateRow(tr, r, colorOf, heads) {
       stk.dataset.target = r.repo + "#" + r.stacked_on;
       stk.title = "go to the PR this one is stacked on";
     } else {
-      stk.replaceChildren(isHead ? "s:head" : "");
+      stk.replaceChildren(isHead ? "s:bottom" : "");
       stk.title = isHead ? "bottom of a stack" : "";
     }
   }
