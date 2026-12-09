@@ -45,6 +45,30 @@ func TestClassify(t *testing.T) {
 	computing := pr("APPROVED")
 	computing.MergeStateStatus = "UNKNOWN"
 
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	cr := func(login string, at time.Time) review {
+		r := review{State: "CHANGES_REQUESTED", SubmittedAt: at}
+		r.Author.Login = login
+		return r
+	}
+	withHead := func(p openPR, at time.Time, reviews ...review) openPR {
+		p.Commits.Nodes[0].Commit.CommittedDate = at
+		p.LatestReviews.Nodes = reviews
+		return p
+	}
+	pushedAfter := withHead(pr("CHANGES_REQUESTED"), t0.Add(time.Hour), cr("nik", t0))
+	notPushed := withHead(pr("CHANGES_REQUESTED"), t0.Add(-time.Hour), cr("nik", t0))
+	reRequested := withHead(pr("CHANGES_REQUESTED"), t0.Add(-time.Hour), cr("nik", t0))
+	reRequested.ReviewRequests.Nodes = make([]struct {
+		RequestedReviewer struct {
+			Login string `json:"login"`
+		} `json:"requestedReviewer"`
+	}, 1)
+	reRequested.ReviewRequests.Nodes[0].RequestedReviewer.Login = "nik"
+	hiddenReRequest := pr("CHANGES_REQUESTED")
+	hiddenReRequest.ReviewRequests = reRequested.ReviewRequests
+	oneOfTwo := withHead(pr("CHANGES_REQUESTED"), t0.Add(time.Hour), cr("nik", t0), cr("ravi", t0.Add(2*time.Hour)))
+
 	cases := []struct {
 		name   string
 		in     openPR
@@ -56,6 +80,11 @@ func TestClassify(t *testing.T) {
 		{"conflict", conflict, Red, "merge conflict"},
 		{"draft", draft, Yellow, "draft"},
 		{"changes requested", pr("CHANGES_REQUESTED"), Yellow, "changes requested"},
+		{"pushed after the change request", pushedAfter, Yellow, "re-review needed"},
+		{"no push since the change request", notPushed, Yellow, "changes requested"},
+		{"re-requested without a push", reRequested, Yellow, "re-review needed"},
+		{"one of two reviewers still waiting on you", oneOfTwo, Yellow, "changes requested"},
+		{"re-requested reviewer hidden from latestReviews", hiddenReRequest, Yellow, "re-review needed"},
 		{"review needed while CI runs", pr("REVIEW_REQUIRED", run("e2e", "IN_PROGRESS", "")), Yellow, "review needed · CI running"},
 		{"approved, CI running", pr("APPROVED", run("e2e", "QUEUED", "")), Yellow, "CI running"},
 		{"tide pending is a review gate, not CI", pr("", status("tide", "PENDING"), run("e2e", "COMPLETED", "SUCCESS")), Yellow, "review needed"},

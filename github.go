@@ -23,7 +23,9 @@ query($open: String!, $merged: String!) {
     nodes { ... on PullRequest {
       number title url isDraft reviewDecision mergeable mergeStateStatus updatedAt
       repository { nameWithOwner viewerPermission }
-      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+      latestReviews(first: 30) { nodes { state submittedAt author { login } } }
+      reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
+      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
         __typename
         ... on CheckRun { name status conclusion }
         ... on StatusContext { context state }
@@ -77,14 +79,33 @@ type openPR struct {
 	MergeStateStatus string    `json:"mergeStateStatus"`
 	UpdatedAt        time.Time `json:"updatedAt"`
 	Repository       repoRef   `json:"repository"`
-	Commits          struct {
+	LatestReviews    struct {
+		Nodes []review `json:"nodes"`
+	} `json:"latestReviews"`
+	ReviewRequests struct {
+		Nodes []struct {
+			RequestedReviewer struct {
+				Login string `json:"login"`
+			} `json:"requestedReviewer"`
+		} `json:"nodes"`
+	} `json:"reviewRequests"`
+	Commits struct {
 		Nodes []commitNode `json:"nodes"`
 	} `json:"commits"`
 }
 
+type review struct {
+	State       string    `json:"state"`
+	SubmittedAt time.Time `json:"submittedAt"`
+	Author      struct {
+		Login string `json:"login"`
+	} `json:"author"`
+}
+
 type commitNode struct {
 	Commit struct {
-		StatusCheckRollup *rollup `json:"statusCheckRollup"`
+		CommittedDate     time.Time `json:"committedDate"`
+		StatusCheckRollup *rollup   `json:"statusCheckRollup"`
 	} `json:"commit"`
 }
 
@@ -99,6 +120,34 @@ func (p openPR) contexts() []checkContext {
 		return nil
 	}
 	return p.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.Nodes
+}
+
+// awaitingReReview reports whether every reviewer who requested changes has
+// either been asked to review again or has a newer commit to look at. GitHub
+// drops a re-requested reviewer from latestReviews, so a change request with
+// none left there but an open review request also counts.
+func (p openPR) awaitingReReview() bool {
+	requested := map[string]bool{}
+	for _, r := range p.ReviewRequests.Nodes {
+		if r.RequestedReviewer.Login != "" {
+			requested[r.RequestedReviewer.Login] = true
+		}
+	}
+	var head time.Time
+	if len(p.Commits.Nodes) > 0 {
+		head = p.Commits.Nodes[0].Commit.CommittedDate
+	}
+	blocking := 0
+	for _, r := range p.LatestReviews.Nodes {
+		if r.State != "CHANGES_REQUESTED" {
+			continue
+		}
+		blocking++
+		if !requested[r.Author.Login] && !head.After(r.SubmittedAt) {
+			return false
+		}
+	}
+	return blocking > 0 || len(requested) > 0
 }
 
 type mergedPR struct {

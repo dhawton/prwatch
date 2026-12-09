@@ -85,6 +85,9 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 	if len(pending) > 0 {
 		ci = " · CI running"
 	}
+	if pr.ReviewDecision == "CHANGES_REQUESTED" && pr.awaitingReReview() {
+		return Yellow, "re-review needed" + ci
+	}
 	if pr.ReviewDecision == "CHANGES_REQUESTED" || gateFailed {
 		return Yellow, "changes requested" + ci
 	}
