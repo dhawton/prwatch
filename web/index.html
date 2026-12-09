@@ -12,7 +12,8 @@
           --red:#e23f3f; --orange:#f97316; --yellow:#fde047; --green:#178f44; --gray:#697d9a; --blue:#0284c7; }
   * { box-sizing: border-box; }
   /* Scroll up and down only: nothing may be wider than the screen. */
-  html, body { overflow-x: hidden; overscroll-behavior-x: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  /* clip, not hidden: hidden on body makes it the scroller and the sticky header scrolls away */
+  html, body { overflow-x: hidden; overflow-x: clip; overscroll-behavior-x: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   main { overflow-x: clip; max-width: 100%; }
   body { touch-action: pan-y pinch-zoom; }
   body { margin:0; background:var(--bg); color:var(--text);
@@ -22,7 +23,10 @@
            border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:1; }
   h1 { font-size:20px; margin:0; cursor:pointer; -webkit-user-select:none; user-select:none; }
   .counts { display:flex; gap:10px; }
-  .count { padding:2px 10px; border-radius:999px; font-weight:600; font-size:14px; border:1px solid currentColor; }
+  .count { padding:4px 12px; border-radius:999px; font:600 14px/1.2 inherit; border:1px solid currentColor;
+           background:transparent; cursor:pointer; touch-action:manipulation; }
+  .top { padding:4px 12px; border-radius:999px; font:600 14px/1.2 inherit; color:var(--dim);
+         border:1px solid var(--line); background:transparent; cursor:pointer; touch-action:manipulation; }
   .meta { color:var(--dim); font-size:13px; margin-left:auto; }
   .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--dim); margin-right:6px; }
   .live.on { background:var(--green); }
@@ -52,6 +56,7 @@
 <header>
   <h1 id="title" title="Tap to reload">My PRs</h1>
   <div class="counts" id="counts"></div>
+  <button type="button" class="top" id="top">↑ Top</button>
   <div class="meta"><span class="live" id="live"></span><span id="meta">connecting…</span></div>
 </header>
 <main>
@@ -131,6 +136,25 @@ function updateRow(tr, r) {
   return changed;
 }
 
+// A count bubble scrolls to the first row of its color, below the sticky header.
+$("counts").addEventListener("click", e => {
+  const btn = e.target.closest("button.count");
+  if (!btn) return;
+  const tr = [...$("rows").children].find(t => t.refs && t.refs.status.dataset.color === btn.dataset.color);
+  if (!tr) return;
+  const top = tr.getBoundingClientRect().top + window.scrollY - document.querySelector("header").offsetHeight;
+  const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
+  tr.classList.remove("changed");
+  void tr.offsetWidth;
+  tr.classList.add("changed");
+});
+
+$("top").addEventListener("click", () => {
+  const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+});
+
 function apply(s) {
   state = s;
   const rows = s.rows || [];
@@ -163,8 +187,10 @@ function apply(s) {
 
   $("empty").style.display = rows.length || !s.fetched_at ? "none" : "block";
   $("counts").replaceChildren(...COLORS.map(c => {
-    const el = document.createElement("span");
+    const el = document.createElement("button");
+    el.type = "button";
     el.className = "count " + c;
+    el.dataset.color = c;
     el.textContent = counts[c];
     return el;
   }));
