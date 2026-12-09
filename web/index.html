@@ -12,7 +12,8 @@
           --red:#f85149; --yellow:#d29922; --green:#3fb950; --blue:#58a6ff; }
   * { box-sizing: border-box; }
   /* Scroll up and down only: nothing may be wider than the screen. */
-  html, body { overflow-x: hidden; overscroll-behavior-x: none; }
+  html, body { overflow-x: hidden; overscroll-behavior-x: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  main { overflow-x: clip; max-width: 100%; }
   body { touch-action: pan-y pinch-zoom; }
   body { margin:0; background:var(--bg); color:var(--text);
          font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -26,18 +27,21 @@
   .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--dim); margin-right:6px; }
   .live.on { background:var(--green); }
   .err { background:#3d1214; color:#ffa198; padding:8px 18px; font-size:14px; display:none; }
-  table { width:100%; border-collapse:collapse; table-layout:fixed; }
-  col.status { width:30%; } col.pr { width:32%; }
+  /* separate, not collapse: Safari draws half of a collapsed border outside the table */
+  table { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; }
+  col.bar { width:10px; } col.status { width:10.5em; } col.pr { width:34%; }
   th { text-align:left; color:var(--dim); font-weight:500; font-size:13px; padding:8px 12px;
        border-bottom:1px solid var(--line); }
   td { padding:12px; border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
-  td.status { font-weight:600; border-left:5px solid; }
+  td.bar { padding:0; }
+  td.status .head { font-weight:600; }
+  td.status .detail { color:var(--dim); font-size:14px; }
   td.pr { font-variant-numeric: tabular-nums; }
   td.pr a { color:var(--text); text-decoration:none; }
   td.pr a:hover { text-decoration:underline; }
   .red { color:var(--red); } .yellow { color:var(--yellow); } .green { color:var(--green); } .blue { color:var(--blue); }
-  td.status.red { border-left-color:var(--red); } td.status.yellow { border-left-color:var(--yellow); }
-  td.status.green { border-left-color:var(--green); } td.status.blue { border-left-color:var(--blue); }
+  td.bar.red { background:var(--red); } td.bar.yellow { background:var(--yellow); }
+  td.bar.green { background:var(--green); } td.bar.blue { background:var(--blue); }
   tr.merged td.title { color:var(--dim); }
   @keyframes flash { from { background:#2d333b; } to { background:transparent; } }
   tr.changed { animation: flash 2.5s ease-out; }
@@ -50,13 +54,15 @@
   <div class="counts" id="counts"></div>
   <div class="meta"><span class="live" id="live"></span><span id="meta">connecting…</span></div>
 </header>
+<main>
 <div class="err" id="err"></div>
 <table>
-  <colgroup><col class="status"><col class="pr"><col></colgroup>
-  <thead><tr><th>Status</th><th>PR</th><th>Title</th></tr></thead>
+  <colgroup><col class="bar"><col class="status"><col class="pr"><col></colgroup>
+  <thead><tr><th></th><th>Status</th><th>PR</th><th>Title</th></tr></thead>
   <tbody id="rows"></tbody>
 </table>
 <div class="empty" id="empty" style="display:none">No open PRs.</div>
+</main>
 <script>
 const $ = id => document.getElementById(id);
 const COLORS = ["green", "red", "yellow", "blue"];
@@ -72,27 +78,38 @@ function ago(sec) {
 
 function makeRow(r) {
   const tr = document.createElement("tr");
+  const bar = document.createElement("td");
   const status = document.createElement("td");
+  const head = document.createElement("div");
+  const detail = document.createElement("div");
   const pr = document.createElement("td");
   const title = document.createElement("td");
   const a = document.createElement("a");
   a.target = "_blank";
   a.rel = "noopener";
+  head.className = "head";
+  detail.className = "detail";
+  status.append(head, detail);
   pr.className = "pr";
   title.className = "title";
   pr.appendChild(a);
-  tr.append(status, pr, title);
-  tr.refs = { status, a, title };
+  tr.append(bar, status, pr, title);
+  tr.refs = { bar, status, head, detail, a, title };
   return tr;
 }
 
 // Change only what differs, so rows do not flicker and links stay put.
 function updateRow(tr, r) {
-  const { status, a, title } = tr.refs;
-  const statusText = "● " + r.status;
-  const changed = status.textContent !== statusText || status.dataset.color !== r.color;
+  const { bar, status, head, detail, a, title } = tr.refs;
+  // The server sends "what\ndetail"; the first line is colored, the second dim.
+  const [what, ...rest] = r.status.split("\n");
+  const more = rest.join(" ");
+  const changed = head.textContent !== what || detail.textContent !== more || status.dataset.color !== r.color;
   if (changed) {
-    status.textContent = statusText;
+    head.textContent = what;
+    detail.textContent = more;
+    detail.hidden = !more;
+    bar.className = "bar " + r.color;
     status.className = "status " + r.color;
     status.dataset.color = r.color;
   }

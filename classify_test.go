@@ -75,8 +75,8 @@ func TestClassify(t *testing.T) {
 		color  Color
 		status string
 	}{
-		{"failed check run", pr("APPROVED", run("e2e", "COMPLETED", "FAILURE"), run("lint", "COMPLETED", "SUCCESS")), Red, "CI failed: e2e"},
-		{"failed status beats review", pr("REVIEW_REQUIRED", status("ci/prow/unit", "ERROR"), run("x", "COMPLETED", "TIMED_OUT")), Red, "CI failed: ci/prow/unit +1"},
+		{"failed check run", pr("APPROVED", run("e2e", "COMPLETED", "FAILURE"), run("lint", "COMPLETED", "SUCCESS")), Red, "CI failed\ne2e"},
+		{"failed status beats review", pr("REVIEW_REQUIRED", status("ci/prow/unit", "ERROR"), run("x", "COMPLETED", "TIMED_OUT")), Red, "CI failed\nci/prow/unit +1"},
 		{"conflict", conflict, Red, "merge conflict"},
 		{"draft", draft, Yellow, "draft"},
 		{"changes requested", pr("CHANGES_REQUESTED"), Yellow, "changes requested"},
@@ -85,17 +85,17 @@ func TestClassify(t *testing.T) {
 		{"re-requested without a push", reRequested, Yellow, "re-review needed"},
 		{"one of two reviewers still waiting on you", oneOfTwo, Yellow, "changes requested"},
 		{"re-requested reviewer hidden from latestReviews", hiddenReRequest, Yellow, "re-review needed"},
-		{"review needed while CI runs", pr("REVIEW_REQUIRED", run("e2e", "IN_PROGRESS", "")), Yellow, "review needed · CI running"},
+		{"review needed while CI runs", pr("REVIEW_REQUIRED", run("e2e", "IN_PROGRESS", "")), Yellow, "review needed\nCI running"},
 		{"approved, CI running", pr("APPROVED", run("e2e", "QUEUED", "")), Yellow, "CI running"},
 		{"tide pending is a review gate, not CI", pr("", status("tide", "PENDING"), run("e2e", "COMPLETED", "SUCCESS")), Yellow, "review needed"},
-		{"policy-bot pending with CI running", pr("", status("policy-bot", "PENDING"), run("e2e", "IN_PROGRESS", "")), Yellow, "review needed · CI running"},
+		{"policy-bot pending with CI running", pr("", status("policy-bot", "PENDING"), run("e2e", "IN_PROGRESS", "")), Yellow, "review needed\nCI running"},
 		{"policy-bot failure is changes requested", pr("", status("policy-bot", "FAILURE")), Yellow, "changes requested"},
 		{"passed gate is ready", pr("", status("policy-bot", "SUCCESS"), status("tide", "SUCCESS")), Green, "ready to merge"},
 		{"skipped and neutral are not failures", pr("", run("a", "COMPLETED", "SKIPPED"), run("b", "COMPLETED", "NEUTRAL")), Green, "ready to merge"},
 		{"no checks, no review rule", pr(""), Green, "ready to merge"},
 		{"approved but behind", behind, Yellow, "behind base"},
 		{"approved but blocked (code owners)", blocked, Yellow, "blocked by branch rules"},
-		{"clean but read-only", readOnly, Yellow, "waiting for a maintainer to merge"},
+		{"clean but read-only", readOnly, Yellow, "waiting for maintainer to merge"},
 		{"admin and clean", admin, Green, "ready to merge"},
 		{"mergeability not known yet", computing, Yellow, "checking mergeability"},
 	}

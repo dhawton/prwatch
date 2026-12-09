@@ -35,9 +35,12 @@ var failConclusions = map[string]bool{
 	"FAILURE": true, "TIMED_OUT": true, "STARTUP_FAILURE": true, "ACTION_REQUIRED": true,
 }
 
-// Classify buckets an open PR. reviewGates holds status contexts (lower case)
-// that report approval, not CI, such as Prow's "tide" or "policy-bot": pending
-// means review needed and failure means changes requested.
+// Classify buckets an open PR. The status is one or two lines: what it is,
+// then the detail (the failed check, or CI still running).
+//
+// reviewGates holds status contexts (lower case) that report approval, not
+// CI, such as Prow's "tide" or "policy-bot": pending means review needed and
+// failure means changes requested.
 func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 	var failed, pending []string
 	var gatePending, gateFailed bool
@@ -69,7 +72,7 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 	}
 
 	if len(failed) > 0 {
-		s := "CI failed: " + failed[0]
+		s := "CI failed\n" + failed[0]
 		if len(failed) > 1 {
 			s += fmt.Sprintf(" +%d", len(failed)-1)
 		}
@@ -83,7 +86,7 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 	}
 	ci := ""
 	if len(pending) > 0 {
-		ci = " · CI running"
+		ci = "\nCI running"
 	}
 	if pr.ReviewDecision == "CHANGES_REQUESTED" && pr.awaitingReReview() {
 		return Yellow, "re-review needed" + ci
@@ -99,7 +102,7 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 	}
 	// Green only when you could press merge right now.
 	if !mergers[pr.Repository.ViewerPermission] {
-		return Yellow, "waiting for a maintainer to merge"
+		return Yellow, "waiting for maintainer to merge"
 	}
 	switch pr.MergeStateStatus {
 	case "CLEAN", "HAS_HOOKS", "UNSTABLE":
