@@ -34,6 +34,8 @@ Flags:
 - `-merged-window` how long merged PRs stay (default `8h`)
 - `-review-context` status contexts that mean approval rather than CI, such as
   Prow's `tide` or `policy-bot` (default `tide,policy-bot`)
+- `-work-orgs` comma-separated GitHub orgs. Adds a Work button that shows only
+  PRs in those orgs. Each screen remembers its own choice.
 - `-once` print the list as JSON and exit
 
 There is no login, so anyone who can reach the address sees your PR titles,

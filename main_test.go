@@ -12,7 +12,7 @@ func TestPageCarriesUIVersion(t *testing.T) {
 	if len(ui) != 12 {
 		t.Fatalf("uiVersion = %q, want 12 hex chars", ui)
 	}
-	srv := httptest.NewServer(handler(NewPoller(nil, 0)))
+	srv := httptest.NewServer(handler(NewPoller(nil, 0), nil))
 	defer srv.Close()
 	res, err := srv.Client().Get(srv.URL + "/?v=old")
 	if err != nil {

@@ -33,6 +33,7 @@ func main() {
 	minInterval := flag.Duration("interval", 30*time.Second, "shortest time between GitHub polls")
 	gates := flag.String("review-context", "tide,policy-bot", "comma-separated status contexts that mean approval, not CI")
 	once := flag.Bool("once", false, "print the list as JSON and exit")
+	work := flag.String("work-orgs", "", "comma-separated GitHub orgs; adds a Work button that shows only PRs in them")
 	flag.Parse()
 
 	gh := &GitHub{
@@ -64,7 +65,13 @@ func main() {
 	poller := NewPoller(gh, *minInterval)
 	go poller.Run(ctx)
 
-	srv := &http.Server{Addr: *addr, Handler: handler(poller), ReadHeaderTimeout: 10 * time.Second}
+	var workOrgs []string
+	for _, o := range strings.Split(*work, ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			workOrgs = append(workOrgs, strings.ToLower(o))
+		}
+	}
+	srv := &http.Server{Addr: *addr, Handler: handler(poller, workOrgs), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -89,10 +96,11 @@ func uiVersion(html []byte) string {
 // event is one Server-Sent Events message.
 type event struct {
 	Snapshot
-	UI string `json:"ui"`
+	UI       string   `json:"ui"`
+	WorkOrgs []string `json:"work_orgs,omitempty"`
 }
 
-func handler(p *Poller) http.Handler {
+func handler(p *Poller, workOrgs []string) http.Handler {
 	ui := uiVersion(page)
 	html := bytes.ReplaceAll(page, []byte("__UI_VERSION__"), []byte(ui))
 	mux := http.NewServeMux()
@@ -122,7 +130,7 @@ func handler(p *Poller) http.Handler {
 			case <-r.Context().Done():
 				return
 			case s := <-updates:
-				b, err := json.Marshal(event{s, ui})
+				b, err := json.Marshal(event{s, ui, workOrgs})
 				if err != nil {
 					return
 				}

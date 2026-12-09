@@ -25,6 +25,7 @@
   .counts { display:flex; gap:10px; }
   .count { padding:4px 12px; border-radius:999px; font:600 14px/1.2 inherit; border:1px solid currentColor;
            background:transparent; cursor:pointer; touch-action:manipulation; }
+  .work[aria-pressed=true] { color:var(--bg); background:var(--text); border-color:var(--text); }
   .top { padding:4px 12px; border-radius:999px; font:600 14px/1.2 inherit; color:var(--dim);
          border:1px solid var(--line); background:transparent; cursor:pointer; touch-action:manipulation; }
   .meta { color:var(--dim); font-size:13px; margin-left:auto; }
@@ -56,6 +57,7 @@
 <header>
   <h1 id="title" title="Tap to reload">My PRs</h1>
   <div class="counts" id="counts"></div>
+  <button type="button" class="top work" id="work" aria-pressed="false" hidden>Work</button>
   <button type="button" class="top" id="top">↑ Top</button>
   <div class="meta"><span class="live" id="live"></span><span id="meta">connecting…</span></div>
 </header>
@@ -155,9 +157,23 @@ $("top").addEventListener("click", () => {
   window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
 });
 
+// Work mode shows only PRs in the server's -work-orgs. Each screen remembers it.
+let work = false;
+try { work = localStorage.getItem("work") === "1"; } catch {}
+$("work").addEventListener("click", () => {
+  work = !work;
+  try { localStorage.setItem("work", work ? "1" : "0"); } catch {}
+  if (state) apply(state);
+});
+
 function apply(s) {
   state = s;
-  const rows = s.rows || [];
+  const orgs = new Set(s.work_orgs || []);
+  const wb = $("work");
+  wb.hidden = !orgs.size;
+  wb.setAttribute("aria-pressed", String(work && orgs.size > 0));
+  let rows = s.rows || [];
+  if (work && orgs.size) rows = rows.filter(r => orgs.has(r.repo.split("/")[0].toLowerCase()));
   const body = $("rows");
   const seen = new Set();
   const counts = { green: 0, red: 0, orange: 0, yellow: 0, gray: 0, blue: 0 };
