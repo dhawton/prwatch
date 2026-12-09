@@ -65,6 +65,16 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const UI = "__UI_VERSION__";  // the server fills this in
+
+// The server runs a different page: load it. The ?v= makes the URL new, so no
+// cache can hand back the old page. Do it once per version to avoid a loop.
+function reloadIfStale(ui) {
+  if (!ui || ui === UI) return false;
+  if (new URLSearchParams(location.search).get("v") === ui) return false;
+  location.replace("/?v=" + ui);
+  return true;
+}
 const COLORS = ["green", "red", "yellow", "blue"];
 const trs = new Map();   // "owner/repo#123" -> <tr>
 let state = null;
@@ -179,7 +189,10 @@ function tick() {
 function connect() {
   const es = new EventSource("/api/events");
   es.onopen = () => $("live").classList.add("on");
-  es.onmessage = e => apply(JSON.parse(e.data));
+  es.onmessage = e => {
+    const s = JSON.parse(e.data);
+    if (!reloadIfStale(s.ui)) apply(s);
+  };
   es.onerror = () => {
     $("live").classList.remove("on");
     if (es.readyState === EventSource.CLOSED) {
@@ -190,6 +203,8 @@ function connect() {
   };
 }
 connect();
+// Safari may restore a page from its back/forward cache; start it fresh.
+window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 setInterval(tick, 1000);
 </script>
 </body>

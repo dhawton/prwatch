@@ -4,8 +4,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -75,12 +78,28 @@ func main() {
 	}
 }
 
+// uiVersion fingerprints the page. Every update carries it, and an open page
+// with another fingerprint reloads itself, so a UI change reaches screens that
+// were left open.
+func uiVersion(html []byte) string {
+	sum := sha256.Sum256(html)
+	return hex.EncodeToString(sum[:6])
+}
+
+// event is one Server-Sent Events message.
+type event struct {
+	Snapshot
+	UI string `json:"ui"`
+}
+
 func handler(p *Poller) http.Handler {
+	ui := uiVersion(page)
+	html := bytes.ReplaceAll(page, []byte("__UI_VERSION__"), []byte(ui))
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(page)
+		_, _ = w.Write(html)
 	})
 	mux.HandleFunc("GET /api/prs", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -103,7 +122,7 @@ func handler(p *Poller) http.Handler {
 			case <-r.Context().Done():
 				return
 			case s := <-updates:
-				b, err := json.Marshal(s)
+				b, err := json.Marshal(event{s, ui})
 				if err != nil {
 					return
 				}
