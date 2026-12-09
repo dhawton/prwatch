@@ -316,7 +316,7 @@ func (g *GitHub) gqlOnce(ctx context.Context, query string, vars map[string]any,
 	return json.Unmarshal(r.Data, out)
 }
 
-// Fetch returns rows sorted green, red, yellow, gray, blue, newest first inside each color.
+// Fetch returns rows sorted green, red, orange, yellow, gray, blue, newest first inside each color.
 func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 	since := time.Now().UTC().Add(-g.MergedWindow)
 	openQ := "is:pr is:open author:@me archived:false"

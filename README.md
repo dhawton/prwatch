@@ -5,6 +5,7 @@ colored by what it needs. Leave it open on a tablet or a spare screen.
 
 - Green: you can merge it now (you have write access and GitHub says it can merge)
 - Red: a check failed, or the branch has a merge conflict
+- Orange: you pushed changes after a change request, and the reviewer must look again
 - Yellow: waiting on review or CI
 - Gray: still a draft
 - Blue: merged in the last 8 hours
