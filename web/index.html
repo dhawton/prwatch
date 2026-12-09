@@ -9,7 +9,7 @@
 <title>My PRs</title>
 <style>
   :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --text:#e6edf3; --dim:#8b949e;
-          --red:#e23f3f; --orange:#f97316; --yellow:#fde047; --green:#178f44; --gray:#697d9a; --blue:#0284c7; }
+          --red:#e23f3f; --yellow:#fde047; --green:#178f44; --gray:#697d9a; --blue:#0284c7; }
   * { box-sizing: border-box; }
   /* Scroll up and down only: nothing may be wider than the screen. */
   /* clip, not hidden: hidden on body makes it the scroller and the sticky header scrolls away */
@@ -50,8 +50,8 @@
   td.pr a:hover { text-decoration:underline; }
   td.pr a.stk { color:var(--dim); margin-left:6px; white-space:nowrap; }
   td.pr a.stk:not([href]) { text-decoration:none; cursor:default; }
-  .red { color:var(--red); } .orange { color:var(--orange); } .yellow { color:var(--yellow); } .green { color:var(--green); } .gray { color:var(--gray); } .blue { color:var(--blue); }
-  td.bar.red { background:var(--red); } td.bar.orange { background:var(--orange); } td.bar.yellow { background:var(--yellow); }
+  .red { color:var(--red); } .yellow { color:var(--yellow); } .green { color:var(--green); } .gray { color:var(--gray); } .blue { color:var(--blue); }
+  td.bar.red { background:var(--red); } td.bar.yellow { background:var(--yellow); }
   td.bar.green { background:var(--green); } td.bar.gray { background:var(--gray); } td.bar.blue { background:var(--blue); }
   tr.merged td.title { color:var(--dim); }
   @keyframes flash { from { background:#2d333b; } to { background:transparent; } }
@@ -90,7 +90,7 @@ function reloadIfStale(ui) {
   location.replace("/?v=" + ui);
   return true;
 }
-const COLORS = ["green", "red", "orange", "yellow", "gray", "blue"];
+const COLORS = ["green", "red", "yellow", "gray", "blue"];
 const trs = new Map();   // "owner/repo#123" -> <tr>
 let state = null;
 let first = true;
@@ -233,7 +233,7 @@ function apply(s) {
   if (m !== "all") rows = rows.filter(r => orgs.has(r.repo.split("/")[0].toLowerCase()) === (m === "work"));
   const body = $("rows");
   const seen = new Set();
-  const counts = { green: 0, red: 0, orange: 0, yellow: 0, gray: 0, blue: 0 };
+  const counts = { green: 0, red: 0, yellow: 0, gray: 0, blue: 0 };
   let prev = null;
   for (const r of rows) {
     const key = r.repo + "#" + r.number;

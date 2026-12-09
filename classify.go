@@ -10,29 +10,25 @@ type Color string
 
 const (
 	Red    Color = "red"    // CI failed or merge conflict
-	Orange Color = "orange" // you pushed changes; a reviewer must look again
 	Yellow Color = "yellow" // waiting on review or CI
 	Green  Color = "green"  // ready to merge
 	Gray   Color = "gray"   // draft
 	Blue   Color = "blue"   // merged recently
 )
 
-// rank is the page order: ready to merge, failures, re-review, waiting,
-// drafts, merged.
+// rank is the page order: ready to merge, failures, waiting, drafts, merged.
 func (c Color) rank() int {
 	switch c {
 	case Green:
 		return 0
 	case Red:
 		return 1
-	case Orange:
-		return 2
 	case Yellow:
-		return 3
+		return 2
 	case Gray:
-		return 4
+		return 3
 	}
-	return 5
+	return 4
 }
 
 // mergers are repo permissions that can press the merge button.
@@ -107,7 +103,7 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 		ci = "\nCI running"
 	}
 	if pr.ReviewDecision == "CHANGES_REQUESTED" && pr.awaitingReReview() {
-		return Orange, "re-review needed" + ci
+		return Yellow, "re-review needed" + ci
 	}
 	if pr.ReviewDecision == "CHANGES_REQUESTED" || gateFailed {
 		return Yellow, "changes requested" + ci

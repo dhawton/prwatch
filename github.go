@@ -25,7 +25,7 @@ query($open: String!, $merged: String!) {
   rateLimit { cost remaining resetAt }
   open: search(query: $open, type: ISSUE, first: 100) {
     nodes { ... on PullRequest {
-      id number title url isDraft updatedAt baseRefName headRefName
+      id number title url isDraft createdAt baseRefName headRefName
       repository { nameWithOwner viewerPermission }
       latestReviews(first: 30) { nodes { state submittedAt author { login } } }
       reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
@@ -37,7 +37,7 @@ query($open: String!, $merged: String!) {
     } }
   }
   merged: search(query: $merged, type: ISSUE, first: 50) {
-    nodes { ... on PullRequest { number title url mergedAt repository { nameWithOwner } } }
+    nodes { ... on PullRequest { number title url createdAt mergedAt repository { nameWithOwner } } }
   }
 }`
 
@@ -70,7 +70,7 @@ type Row struct {
 	Number int       `json:"number"`
 	Title  string    `json:"title"`
 	URL    string    `json:"url"`
-	When   time.Time `json:"when"`
+	Opened time.Time `json:"opened"`
 	// StackedOn is the PR this one is stacked on, in the same repo.
 	StackedOn int `json:"stacked_on,omitempty"`
 }
@@ -100,7 +100,7 @@ type openPR struct {
 	ReviewDecision   string    `json:"reviewDecision"`
 	Mergeable        string    `json:"mergeable"`
 	MergeStateStatus string    `json:"mergeStateStatus"`
-	UpdatedAt        time.Time `json:"updatedAt"`
+	CreatedAt        time.Time `json:"createdAt"`
 	Repository       repoRef   `json:"repository"`
 	// StackedOn is N when the PR targets open PR #N's branch.
 	StackedOn     int `json:"-"`
@@ -179,6 +179,7 @@ type mergedPR struct {
 	Number     int        `json:"number"`
 	Title      string     `json:"title"`
 	URL        string     `json:"url"`
+	CreatedAt  time.Time  `json:"createdAt"`
 	MergedAt   *time.Time `json:"mergedAt"`
 	Repository repoRef    `json:"repository"`
 }
@@ -318,7 +319,7 @@ func (g *GitHub) gqlOnce(ctx context.Context, query string, vars map[string]any,
 	return json.Unmarshal(r.Data, out)
 }
 
-// Fetch returns rows sorted green, red, orange, yellow, gray, blue, newest first inside each color.
+// Fetch returns rows sorted green, red, yellow, gray, blue, oldest PR first inside each color.
 func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 	since := time.Now().UTC().Add(-g.MergedWindow)
 	openQ := "is:pr is:open author:@me archived:false"
@@ -381,19 +382,19 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 			continue
 		}
 		color, status := Classify(*pr, g.ReviewGates)
-		rows = append(rows, Row{color, status, pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.UpdatedAt, pr.StackedOn})
+		rows = append(rows, Row{color, status, pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.CreatedAt, pr.StackedOn})
 	}
 	for _, pr := range details.Merged.Nodes {
 		if pr == nil || pr.MergedAt == nil || pr.MergedAt.Before(since) {
 			continue
 		}
-		rows = append(rows, Row{Blue, "merged", pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, *pr.MergedAt, 0})
+		rows = append(rows, Row{Blue, "merged", pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.CreatedAt, 0})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Color.rank() != rows[j].Color.rank() {
 			return rows[i].Color.rank() < rows[j].Color.rank()
 		}
-		return rows[i].When.After(rows[j].When)
+		return rows[i].Opened.Before(rows[j].Opened)
 	})
 	return rows, rl, nil
 }
