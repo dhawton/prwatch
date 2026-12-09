@@ -1,0 +1,110 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Color is the status bucket of a PR.
+type Color string
+
+const (
+	Red    Color = "red"    // CI failed or merge conflict
+	Yellow Color = "yellow" // waiting on review, CI, or a draft
+	Green  Color = "green"  // ready to merge
+	Blue   Color = "blue"   // merged recently
+)
+
+// rank is the page order: ready to merge, failures, waiting, merged.
+func (c Color) rank() int {
+	switch c {
+	case Green:
+		return 0
+	case Red:
+		return 1
+	case Yellow:
+		return 2
+	}
+	return 3
+}
+
+// mergers are repo permissions that can press the merge button.
+var mergers = map[string]bool{"ADMIN": true, "MAINTAIN": true, "WRITE": true}
+
+var failConclusions = map[string]bool{
+	"FAILURE": true, "TIMED_OUT": true, "STARTUP_FAILURE": true, "ACTION_REQUIRED": true,
+}
+
+// Classify buckets an open PR. reviewGates holds status contexts (lower case)
+// that report approval, not CI, such as Prow's "tide" or "policy-bot": pending
+// means review needed and failure means changes requested.
+func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
+	var failed, pending []string
+	var gatePending, gateFailed bool
+	for _, c := range pr.contexts() {
+		switch c.Typename {
+		case "CheckRun":
+			if c.Status != "COMPLETED" {
+				pending = append(pending, c.Name)
+			} else if failConclusions[c.Conclusion] {
+				failed = append(failed, c.Name)
+			}
+		case "StatusContext":
+			if reviewGates[strings.ToLower(c.Context)] {
+				switch c.State {
+				case "FAILURE", "ERROR":
+					gateFailed = true
+				case "PENDING", "EXPECTED":
+					gatePending = true
+				}
+				continue
+			}
+			switch c.State {
+			case "FAILURE", "ERROR":
+				failed = append(failed, c.Context)
+			case "PENDING", "EXPECTED":
+				pending = append(pending, c.Context)
+			}
+		}
+	}
+
+	if len(failed) > 0 {
+		s := "CI failed: " + failed[0]
+		if len(failed) > 1 {
+			s += fmt.Sprintf(" +%d", len(failed)-1)
+		}
+		return Red, s
+	}
+	if pr.Mergeable == "CONFLICTING" {
+		return Red, "merge conflict"
+	}
+	if pr.IsDraft {
+		return Yellow, "draft"
+	}
+	ci := ""
+	if len(pending) > 0 {
+		ci = " · CI running"
+	}
+	if pr.ReviewDecision == "CHANGES_REQUESTED" || gateFailed {
+		return Yellow, "changes requested" + ci
+	}
+	if pr.ReviewDecision == "REVIEW_REQUIRED" || gatePending {
+		return Yellow, "review needed" + ci
+	}
+	if len(pending) > 0 {
+		return Yellow, "CI running"
+	}
+	// Green only when you could press merge right now.
+	if !mergers[pr.Repository.ViewerPermission] {
+		return Yellow, "waiting for a maintainer to merge"
+	}
+	switch pr.MergeStateStatus {
+	case "CLEAN", "HAS_HOOKS", "UNSTABLE":
+		return Green, "ready to merge"
+	case "BEHIND":
+		return Yellow, "behind base"
+	case "BLOCKED":
+		return Yellow, "blocked by branch rules"
+	}
+	return Yellow, "checking mergeability"
+}

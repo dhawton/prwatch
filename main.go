@@ -1,0 +1,136 @@
+// Command prwatch serves a web page of every open PR you authored, colored by
+// status: green (ready to merge), red (CI failed or conflict), yellow
+// (waiting), blue (merged recently).
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+)
+
+//go:embed web/index.html
+var page []byte
+
+func main() {
+	addr := flag.String("addr", "localhost:8787", "listen address; use your LAN IP to reach it from another device")
+	window := flag.Duration("merged-window", 8*time.Hour, "how long merged PRs stay on the page")
+	minInterval := flag.Duration("interval", 30*time.Second, "shortest time between GitHub polls")
+	gates := flag.String("review-context", "tide,policy-bot", "comma-separated status contexts that mean approval, not CI")
+	once := flag.Bool("once", false, "print the list as JSON and exit")
+	flag.Parse()
+
+	gh := &GitHub{
+		HTTP:         &http.Client{Timeout: 60 * time.Second},
+		Token:        TokenSource,
+		MergedWindow: *window,
+		ReviewGates:  map[string]bool{},
+	}
+	for _, c := range strings.Split(*gates, ",") {
+		if c = strings.TrimSpace(c); c != "" {
+			gh.ReviewGates[strings.ToLower(c)] = true
+		}
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if *once {
+		rows, rl, err := gh.Fetch(ctx)
+		if err != nil {
+			log.Fatal(err)
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(map[string]any{"rows": rows, "rate": rl})
+		return
+	}
+
+	poller := NewPoller(gh, *minInterval)
+	go poller.Run(ctx)
+
+	srv := &http.Server{Addr: *addr, Handler: handler(poller), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown)
+	}()
+
+	fmt.Println("prwatch is up:", pageURL(*addr))
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+
+func handler(p *Poller) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(page)
+	})
+	mux.HandleFunc("GET /api/prs", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(p.Snapshot())
+	})
+	// Server-Sent Events: the page holds this open and gets a snapshot after
+	// every poll, so it never reloads or polls us.
+	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Accel-Buffering", "no")
+		rc := http.NewResponseController(w)
+		updates, stop := p.Subscribe()
+		defer stop()
+		ping := time.NewTicker(25 * time.Second) // keeps idle connections open
+		defer ping.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case s := <-updates:
+				b, err := json.Marshal(s)
+				if err != nil {
+					return
+				}
+				if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+					return
+				}
+			case <-ping.C:
+				if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+					return
+				}
+			}
+			if err := rc.Flush(); err != nil {
+				return
+			}
+		}
+	})
+	return mux
+}
+
+// pageURL is the address to print for addr.
+func pageURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/"
+}

@@ -1,0 +1,107 @@
+package main
+
+import (
+	"testing"
+	"time"
+)
+
+func pr(decision string, ctxs ...checkContext) openPR {
+	var p openPR
+	p.ReviewDecision = decision
+	p.Mergeable = "MERGEABLE"
+	p.MergeStateStatus = "CLEAN"
+	p.Repository.ViewerPermission = "WRITE"
+	p.Commits.Nodes = []commitNode{{}}
+	if len(ctxs) > 0 {
+		r := &rollup{}
+		r.Contexts.Nodes = ctxs
+		p.Commits.Nodes[0].Commit.StatusCheckRollup = r
+	}
+	return p
+}
+
+func run(name, status, conclusion string) checkContext {
+	return checkContext{Typename: "CheckRun", Name: name, Status: status, Conclusion: conclusion}
+}
+
+func status(name, state string) checkContext {
+	return checkContext{Typename: "StatusContext", Context: name, State: state}
+}
+
+func TestClassify(t *testing.T) {
+	gates := map[string]bool{"tide": true, "policy-bot": true}
+	conflict := pr("APPROVED")
+	conflict.Mergeable = "CONFLICTING"
+	draft := pr("APPROVED")
+	draft.IsDraft = true
+	behind := pr("APPROVED", run("build", "COMPLETED", "SUCCESS"))
+	behind.MergeStateStatus = "BEHIND"
+	blocked := pr("APPROVED")
+	blocked.MergeStateStatus = "BLOCKED"
+	readOnly := pr("")
+	readOnly.Repository.ViewerPermission = "READ"
+	admin := pr("APPROVED")
+	admin.Repository.ViewerPermission = "ADMIN"
+	computing := pr("APPROVED")
+	computing.MergeStateStatus = "UNKNOWN"
+
+	cases := []struct {
+		name   string
+		in     openPR
+		color  Color
+		status string
+	}{
+		{"failed check run", pr("APPROVED", run("e2e", "COMPLETED", "FAILURE"), run("lint", "COMPLETED", "SUCCESS")), Red, "CI failed: e2e"},
+		{"failed status beats review", pr("REVIEW_REQUIRED", status("ci/prow/unit", "ERROR"), run("x", "COMPLETED", "TIMED_OUT")), Red, "CI failed: ci/prow/unit +1"},
+		{"conflict", conflict, Red, "merge conflict"},
+		{"draft", draft, Yellow, "draft"},
+		{"changes requested", pr("CHANGES_REQUESTED"), Yellow, "changes requested"},
+		{"review needed while CI runs", pr("REVIEW_REQUIRED", run("e2e", "IN_PROGRESS", "")), Yellow, "review needed · CI running"},
+		{"approved, CI running", pr("APPROVED", run("e2e", "QUEUED", "")), Yellow, "CI running"},
+		{"tide pending is a review gate, not CI", pr("", status("tide", "PENDING"), run("e2e", "COMPLETED", "SUCCESS")), Yellow, "review needed"},
+		{"policy-bot pending with CI running", pr("", status("policy-bot", "PENDING"), run("e2e", "IN_PROGRESS", "")), Yellow, "review needed · CI running"},
+		{"policy-bot failure is changes requested", pr("", status("policy-bot", "FAILURE")), Yellow, "changes requested"},
+		{"passed gate is ready", pr("", status("policy-bot", "SUCCESS"), status("tide", "SUCCESS")), Green, "ready to merge"},
+		{"skipped and neutral are not failures", pr("", run("a", "COMPLETED", "SKIPPED"), run("b", "COMPLETED", "NEUTRAL")), Green, "ready to merge"},
+		{"no checks, no review rule", pr(""), Green, "ready to merge"},
+		{"approved but behind", behind, Yellow, "behind base"},
+		{"approved but blocked (code owners)", blocked, Yellow, "blocked by branch rules"},
+		{"clean but read-only", readOnly, Yellow, "waiting for a maintainer to merge"},
+		{"admin and clean", admin, Green, "ready to merge"},
+		{"mergeability not known yet", computing, Yellow, "checking mergeability"},
+	}
+	for _, c := range cases {
+		color, s := Classify(c.in, gates)
+		if color != c.color || s != c.status {
+			t.Errorf("%s: got %s %q, want %s %q", c.name, color, s, c.color, c.status)
+		}
+	}
+}
+
+func TestInterval(t *testing.T) {
+	p := NewPoller(nil, 30*time.Second)
+	now := time.Now()
+	cases := []struct {
+		name string
+		rl   RateLimit
+		want time.Duration
+	}{
+		{"plenty left uses the floor", RateLimit{Cost: 1, Remaining: 4800, ResetAt: now.Add(time.Hour)}, 30 * time.Second},
+		{"spreads what is left", RateLimit{Cost: 1, Remaining: 360, ResetAt: now.Add(time.Hour)}, time.Minute},
+		{"below the floor waits for reset", RateLimit{Cost: 1, Remaining: 100, ResetAt: now.Add(10 * time.Minute)}, 10*time.Minute + 5*time.Second},
+	}
+	for _, c := range cases {
+		if got := p.interval(c.rl, now); got != c.want {
+			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestRankOrder(t *testing.T) {
+	want := []Color{Green, Red, Yellow, Blue}
+	for i := 1; i < len(want); i++ {
+		if want[i-1].rank() >= want[i].rank() {
+			t.Errorf("%s should sort before %s", want[i-1], want[i])
+		}
+	}
+}
