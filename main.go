@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -37,6 +38,7 @@ func main() {
 		"comma-separated owner/name patterns where Prow's tide merges; a PR in tide's merge pool shows as queued")
 	bots := flag.String("bots", "istio-testing", "comma-separated logins that are bots but look like people; their comments never need a reply")
 	replyEvery := flag.Duration("reply-every", 5*time.Minute, "how often to check for comments that need a reply")
+	ackFile := flag.String("ack-file", defaultAckFile(), "where acknowledged replies are kept; empty keeps them in memory only")
 	work := flag.String("work-orgs", "", "comma-separated GitHub orgs; adds a Work button that shows only PRs in them")
 	flag.Parse()
 
@@ -47,6 +49,10 @@ func main() {
 		ReviewGates:  map[string]bool{},
 		Bots:         map[string]bool{},
 		ReplyEvery:   *replyEvery,
+		AckFile:      *ackFile,
+	}
+	if err := gh.LoadAcks(); err != nil {
+		log.Printf("acks: %v", err)
 	}
 	for _, t := range strings.Split(*tide, ",") {
 		if t = strings.TrimSpace(t); t != "" {
@@ -125,6 +131,14 @@ func handler(p *Poller, workOrgs []string) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(html)
 	})
+	// Hides a PR's reply-needed until someone comments again.
+	mux.HandleFunc("POST /api/ack/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !p.Ack(r.PathValue("id")) {
+			http.Error(w, "nothing to acknowledge", http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /api/prs", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -176,4 +190,17 @@ func pageURL(addr string) string {
 		host = "localhost"
 	}
 	return "http://" + net.JoinHostPort(host, port) + "/"
+}
+
+// defaultAckFile is $XDG_STATE_HOME/prwatch/acks.json, else ~/.local/state/prwatch/acks.json.
+func defaultAckFile() string {
+	dir := os.Getenv("XDG_STATE_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(dir, "prwatch", "acks.json")
 }

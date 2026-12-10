@@ -66,7 +66,7 @@ func TestNeedsReply(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p := base()
 			tt.edit(&p)
-			if got := g.needsReply(p); got != tt.want {
+			if got := !g.needsReply(p).IsZero(); got != tt.want {
 				t.Errorf("needsReply = %v, want %v", got, tt.want)
 			}
 		})
@@ -120,5 +120,60 @@ func TestTideMerging(t *testing.T) {
 		if got := g.tideMerging(mk(tt.repo, tt.desc)); got != tt.want {
 			t.Errorf("tideMerging(%s, %q) = %v, want %v", tt.repo, tt.desc, got, tt.want)
 		}
+	}
+}
+
+func TestAck(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	file := t.TempDir() + "/acks.json"
+	g := &GitHub{AckFile: file, replyIDs: map[string]time.Time{"pr": t0}}
+	if err := g.LoadAcks(); err != nil {
+		t.Fatal(err)
+	}
+	if !g.waiting("pr", t0) {
+		t.Fatal("not waiting before ack")
+	}
+	if g.Ack("other") {
+		t.Error("acked a PR with nothing waiting")
+	}
+	if !g.Ack("pr") {
+		t.Fatal("ack refused")
+	}
+	if g.waiting("pr", t0) {
+		t.Error("still waiting after ack")
+	}
+	if !g.waiting("pr", t0.Add(time.Minute)) {
+		t.Error("a newer comment does not wait")
+	}
+
+	g2 := &GitHub{AckFile: file}
+	if err := g2.LoadAcks(); err != nil {
+		t.Fatal(err)
+	}
+	if g2.waiting("pr", t0) {
+		t.Error("ack not kept across restart")
+	}
+	g2.pruneAcks(map[string]time.Time{})
+	if !g2.waiting("pr", t0) {
+		t.Error("prune kept the ack of a PR with nothing waiting")
+	}
+}
+
+func TestPollerAck(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	g := &GitHub{replyIDs: map[string]time.Time{"pr": t0}}
+	_ = g.LoadAcks()
+	p := NewPoller(g, 0)
+	c, s := withReply(Yellow, "review needed", true)
+	p.snap.Rows = []Row{
+		{ID: "pr", Color: c, Status: s, Reply: true, baseColor: Yellow, baseStatus: "review needed", Opened: t0},
+		{ID: "x", Color: Green, Status: "ready", Opened: t0},
+	}
+	if !p.Ack("pr") {
+		t.Fatal("ack refused")
+	}
+	rows := p.Snapshot().Rows
+	if rows[0].ID != "x" || rows[1].Color != Yellow || rows[1].Status != "review needed" || rows[1].Reply {
+		t.Errorf("rows after ack = %+v", rows)
 	}
 }

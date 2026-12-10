@@ -46,6 +46,10 @@
   td.status .head { font-weight:600; }
   td.status .detail { color:var(--dim); font-size:14px; }
   td.status .reply { color:var(--orange); font-size:14px; }
+  /* Two text rows high, on the right of the status. */
+  td.status .ack { float:right; width:32px; height:42px; margin-left:4px; padding:0; border-radius:6px;
+                   font-family:inherit; font-size:20px; font-weight:700; line-height:1; color:var(--orange); border:1px solid var(--line); background:transparent;
+                   cursor:pointer; touch-action:manipulation; }
   td.pr { font-variant-numeric: tabular-nums; }
   td.pr a { color:var(--text); text-decoration:none; }
   td.pr a:hover { text-decoration:underline; }
@@ -112,6 +116,18 @@ function makeRow(r) {
   reply.className = "reply";
   reply.textContent = "💬 reply needed";
   reply.hidden = true;
+  // Hides reply-needed until someone comments again.
+  const ack = document.createElement("button");
+  ack.type = "button";
+  ack.className = "ack";
+  ack.textContent = "✓";
+  ack.title = ack.ariaLabel = "Seen: hide until someone comments again";
+  ack.hidden = true;
+  ack.addEventListener("click", () => {
+    ack.disabled = true;
+    fetch("/api/ack/" + encodeURIComponent(ack.dataset.id), { method: "POST" })
+      .finally(() => { ack.disabled = false; });
+  });
   const pr = document.createElement("td");
   const title = document.createElement("td");
   const a = document.createElement("a");
@@ -119,7 +135,7 @@ function makeRow(r) {
   a.rel = "noopener";
   head.className = "head";
   detail.className = "detail";
-  status.append(head, detail, reply);
+  status.append(ack, head, detail, reply);
   pr.className = "pr";
   title.className = "title";
   const stk = document.createElement("a");
@@ -129,18 +145,20 @@ function makeRow(r) {
   stk.hidden = true;
   pr.append(a, stk);
   tr.append(bar, status, pr, title);
-  tr.refs = { bar, status, head, detail, reply, a, stk, title };
+  tr.refs = { bar, status, head, detail, reply, ack, a, stk, title };
   return tr;
 }
 
 // Change only what differs, so rows do not flicker and links stay put.
 function updateRow(tr, r, colorOf, heads) {
-  const { bar, status, head, detail, reply, a, stk, title } = tr.refs;
+  const { bar, status, head, detail, reply, ack, a, stk, title } = tr.refs;
   // The server sends "what\ndetail"; the first line is colored, the second dim.
   const [what, ...rest] = r.status.split("\n");
   const more = rest.join(" ");
+  // Orange rows already say it; red and gray rows get the reply line.
+  const replyHidden = !r.reply || r.color === "orange";
   const changed = head.textContent !== what || detail.textContent !== more || status.dataset.color !== r.color ||
-    reply.hidden === !!r.reply;
+    reply.hidden !== replyHidden;
   if (changed) {
     head.textContent = what;
     detail.textContent = more;
@@ -148,9 +166,10 @@ function updateRow(tr, r, colorOf, heads) {
     bar.className = "bar " + r.color;
     status.className = "status " + r.color;
     status.dataset.color = r.color;
-    // Orange rows already say it; red and gray rows get this line.
-    reply.hidden = !r.reply || r.color === "orange";
+    reply.hidden = replyHidden;
   }
+  ack.hidden = !r.reply;
+  if (r.id) ack.dataset.id = r.id;
   const label = "[" + r.repo + "#" + r.number + "]";
   if (a.textContent !== label) a.textContent = label;
   if (a.href !== r.url) a.href = r.url;

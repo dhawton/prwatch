@@ -78,6 +78,12 @@ type Row struct {
 	StackedOn int `json:"stacked_on,omitempty"`
 	// Reply means someone commented and is waiting on you.
 	Reply bool `json:"reply,omitempty"`
+	// ID is GitHub's node ID, what /api/ack takes.
+	ID string `json:"id,omitempty"`
+
+	// The color and status before reply-needed, for an ack.
+	baseColor  Color
+	baseStatus string
 }
 
 type checkContext struct {
@@ -242,9 +248,15 @@ type GitHub struct {
 	Bots       map[string]bool
 	ReplyEvery time.Duration
 
+	// AckFile keeps acknowledged replies across restarts; empty keeps them in memory.
+	AckFile string
+
 	replyMu  sync.Mutex
-	replyIDs map[string]bool
+	replyIDs map[string]time.Time
 	replyAt  time.Time
+
+	ackMu sync.Mutex
+	acks  map[string]time.Time
 }
 
 // TokenSource returns GITHUB_TOKEN or GH_TOKEN, else asks the gh CLI.
@@ -346,7 +358,7 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 	var details detailData
 	var reviews reviewData
 	var reviewErr error
-	var replyIDs map[string]bool
+	var replyIDs map[string]time.Time
 	var replyRL RateLimit
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -413,22 +425,31 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 		if g.tideMerging(*pr) {
 			color, status = Queued, "in merge pool\nwaiting on tide"
 		}
-		color, status = withReply(color, status, replyIDs[pr.ID])
-		rows = append(rows, Row{color, status, pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.CreatedAt, pr.StackedOn, replyIDs[pr.ID]})
+		reply := g.waiting(pr.ID, replyIDs[pr.ID])
+		row := Row{Repo: pr.Repository.NameWithOwner, Number: pr.Number, Title: pr.Title, URL: pr.URL,
+			Opened: pr.CreatedAt, StackedOn: pr.StackedOn, Reply: reply, ID: pr.ID, baseColor: color, baseStatus: status}
+		row.Color, row.Status = withReply(color, status, reply)
+		rows = append(rows, row)
 	}
 	for _, pr := range details.Merged.Nodes {
 		if pr == nil || pr.MergedAt == nil || pr.MergedAt.Before(since) {
 			continue
 		}
-		rows = append(rows, Row{Blue, "merged", pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.CreatedAt, 0, false})
+		rows = append(rows, Row{Color: Blue, Status: "merged", Repo: pr.Repository.NameWithOwner, Number: pr.Number,
+			Title: pr.Title, URL: pr.URL, Opened: pr.CreatedAt})
 	}
+	sortRows(rows)
+	return rows, rl, nil
+}
+
+// sortRows orders rows by color, oldest PR first inside each color.
+func sortRows(rows []Row) {
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].Color.rank() != rows[j].Color.rank() {
 			return rows[i].Color.rank() < rows[j].Color.rank()
 		}
 		return rows[i].Opened.Before(rows[j].Opened)
 	})
-	return rows, rl, nil
 }
 
 // markStacked sets StackedOn for PRs whose base is another open PR's branch.

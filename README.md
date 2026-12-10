@@ -14,6 +14,8 @@ colored by what it needs. Leave it open on a tablet or a spare screen.
 A PR needs a reply when someone else commented after your last comment or
 push, or has the last word in a review thread that is still open. Bots don't
 count. Red PRs and drafts keep their color and get a "reply needed" line.
+Press the ✓ next to it when the comment isn't for you. It stays hidden until
+someone comments on that PR again.
 
 The server polls GitHub's GraphQL API and pushes each result to open pages over
 Server-Sent Events, so the page never reloads. It polls every 30 seconds and
@@ -50,10 +52,12 @@ Flags:
   are always skipped.
 - `-reply-every` how often to check comments (default `5m`). This query costs
   more, so it runs less often than the rest.
+- `-ack-file` where the ✓ presses are kept (default
+  `~/.local/state/prwatch/acks.json`). Empty keeps them in memory only.
 - `-once` print the list as JSON and exit
 
 There is no login, so anyone who can reach the address sees your PR titles,
-private repos included. Only listen on a network you trust.
+private repos included, and can press ✓. Only listen on a network you trust.
 
 ## License
 

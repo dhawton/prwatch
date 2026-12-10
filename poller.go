@@ -115,3 +115,24 @@ func (p *Poller) Run(ctx context.Context) {
 		}
 	}
 }
+
+// Ack acknowledges PR id's reply-needed and sends the page the row without it
+// now, not at the next poll. It is false when nothing waits on that PR.
+func (p *Poller) Ack(id string) bool {
+	if !p.GH.Ack(id) {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	rows := append([]Row(nil), p.snap.Rows...)
+	for i, r := range rows {
+		if r.ID == id && r.Reply {
+			rows[i].Reply = false
+			rows[i].Color, rows[i].Status = r.baseColor, r.baseStatus
+		}
+	}
+	sortRows(rows)
+	p.snap.Rows = rows
+	p.publish(p.snap)
+	return true
+}
