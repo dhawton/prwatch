@@ -3,7 +3,7 @@
 A small web page that lists every open pull request you authored on GitHub,
 colored by what it needs. Leave it open on a tablet or a spare screen.
 
-- Fuchsia: in the merge queue
+- Fuchsia: in the merge queue, or in tide's merge pool on Prow repos
 - Green: you can merge it now (you have write access and GitHub says it can merge)
 - Red: a check failed, or the branch has a merge conflict
 - Orange: someone commented and is waiting on your reply
@@ -42,6 +42,9 @@ Flags:
 - `-work-orgs` comma-separated GitHub orgs. Adds an All / Work / Personal switch:
   Work shows only PRs in those orgs, Personal the rest. Each screen remembers
   its own choice.
+- `-tide-repos` owner/name patterns where Prow's tide merges (default `istio/*`
+  plus Solo's istio, ztunnel, proxy, test-infra, istio-tools and
+  release-builder). A PR that tide has in its merge pool shows as queued.
 - `-bots` logins that are bots but look like people, so their comments never
   need a reply (default `istio-testing`). Logins ending in `-bot` or `[bot]`
   are always skipped.

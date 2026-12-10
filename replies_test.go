@@ -94,3 +94,31 @@ func TestWithReply(t *testing.T) {
 		}
 	}
 }
+
+func TestTideMerging(t *testing.T) {
+	g := &GitHub{TideRepos: []string{"istio/*", "solo-io/istio"}}
+	mk := func(repo, desc string) openPR {
+		var p openPR
+		p.Repository.NameWithOwner = repo
+		p.Commits.Nodes = []commitNode{{}}
+		p.Commits.Nodes[0].Commit.StatusCheckRollup = &rollup{}
+		p.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.Nodes = []checkContext{
+			{Typename: "StatusContext", Context: "tide", State: "PENDING", Description: desc},
+		}
+		return p
+	}
+	tests := []struct {
+		repo, desc string
+		want       bool
+	}{
+		{"istio/istio", "In merge pool.", true},
+		{"solo-io/istio", "In merge pool.", true},
+		{"istio/api", "Not mergeable. PullRequest is missing sufficient approving GitHub review(s)", false},
+		{"solo-io/solo-tools", "In merge pool.", false},
+	}
+	for _, tt := range tests {
+		if got := g.tideMerging(mk(tt.repo, tt.desc)); got != tt.want {
+			t.Errorf("tideMerging(%s, %q) = %v, want %v", tt.repo, tt.desc, got, tt.want)
+		}
+	}
+}

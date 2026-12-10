@@ -33,6 +33,8 @@ func main() {
 	minInterval := flag.Duration("interval", 30*time.Second, "shortest time between GitHub polls")
 	gates := flag.String("review-context", "tide,policy-bot", "comma-separated status contexts that mean approval, not CI")
 	once := flag.Bool("once", false, "print the list as JSON and exit")
+	tide := flag.String("tide-repos", "istio/*,solo-io/istio,solo-io/ztunnel,solo-io/proxy,solo-io/test-infra,solo-io/istio-tools,solo-io/release-builder",
+		"comma-separated owner/name patterns where Prow's tide merges; a PR in tide's merge pool shows as queued")
 	bots := flag.String("bots", "istio-testing", "comma-separated logins that are bots but look like people; their comments never need a reply")
 	replyEvery := flag.Duration("reply-every", 5*time.Minute, "how often to check for comments that need a reply")
 	work := flag.String("work-orgs", "", "comma-separated GitHub orgs; adds a Work button that shows only PRs in them")
@@ -45,6 +47,11 @@ func main() {
 		ReviewGates:  map[string]bool{},
 		Bots:         map[string]bool{},
 		ReplyEvery:   *replyEvery,
+	}
+	for _, t := range strings.Split(*tide, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			gh.TideRepos = append(gh.TideRepos, strings.ToLower(t))
+		}
 	}
 	for _, b := range strings.Split(*bots, ",") {
 		if b = strings.TrimSpace(b); b != "" {

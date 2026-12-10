@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"sort"
 	"strings"
 	"sync"
@@ -34,7 +35,7 @@ query($open: String!, $merged: String!) {
       commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
         __typename
         ... on CheckRun { name status conclusion }
-        ... on StatusContext { context state }
+        ... on StatusContext { context state description }
       } } } } } }
     } }
   }
@@ -80,12 +81,13 @@ type Row struct {
 }
 
 type checkContext struct {
-	Typename   string `json:"__typename"`
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	Context    string `json:"context"`
-	State      string `json:"state"`
+	Typename    string `json:"__typename"`
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	Conclusion  string `json:"conclusion"`
+	Context     string `json:"context"`
+	State       string `json:"state"`
+	Description string `json:"description"`
 }
 
 type repoRef struct {
@@ -234,6 +236,8 @@ type GitHub struct {
 	Token        func() (string, error)
 	MergedWindow time.Duration
 	ReviewGates  map[string]bool
+	// TideRepos are owner/name patterns (path.Match) where Prow's tide merges.
+	TideRepos []string
 	// Bots are logins (lower case) whose comments never need a reply.
 	Bots       map[string]bool
 	ReplyEvery time.Duration
@@ -406,6 +410,9 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 			continue
 		}
 		color, status := Classify(*pr, g.ReviewGates)
+		if g.tideMerging(*pr) {
+			color, status = Queued, "in merge pool\nwaiting on tide"
+		}
 		color, status = withReply(color, status, replyIDs[pr.ID])
 		rows = append(rows, Row{color, status, pr.Repository.NameWithOwner, pr.Number, pr.Title, pr.URL, pr.CreatedAt, pr.StackedOn, replyIDs[pr.ID]})
 	}
@@ -442,4 +449,26 @@ func markStacked(prs []*openPR) {
 			pr.StackedOn = n
 		}
 	}
+}
+
+// tideMerging reports whether tide has the PR in its merge pool: approved,
+// checks green, and only waiting for tide to merge it.
+func (g *GitHub) tideMerging(pr openPR) bool {
+	repo := strings.ToLower(pr.Repository.NameWithOwner)
+	match := false
+	for _, p := range g.TideRepos {
+		if ok, _ := path.Match(p, repo); ok {
+			match = true
+			break
+		}
+	}
+	if !match {
+		return false
+	}
+	for _, c := range pr.contexts() {
+		if c.Typename == "StatusContext" && strings.EqualFold(c.Context, "tide") {
+			return strings.HasPrefix(c.Description, "In merge pool")
+		}
+	}
+	return false
 }
