@@ -27,6 +27,7 @@ query($open: String!, $merged: String!) {
   open: search(query: $open, type: ISSUE, first: 100) {
     nodes { ... on PullRequest {
       id number title url isDraft createdAt baseRefName headRefName
+      mergeQueueEntry { position }
       repository { nameWithOwner viewerPermission }
       latestReviews(first: 30) { nodes { state submittedAt author { login } } }
       reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
@@ -105,6 +106,9 @@ type openPR struct {
 	MergeStateStatus string    `json:"mergeStateStatus"`
 	CreatedAt        time.Time `json:"createdAt"`
 	Repository       repoRef   `json:"repository"`
+	MergeQueueEntry  *struct {
+		Position int `json:"position"`
+	} `json:"mergeQueueEntry"`
 	// StackedOn is N when the PR targets open PR #N's branch.
 	StackedOn     int `json:"-"`
 	LatestReviews struct {

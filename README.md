@@ -3,6 +3,7 @@
 A small web page that lists every open pull request you authored on GitHub,
 colored by what it needs. Leave it open on a tablet or a spare screen.
 
+- Fuchsia: in the merge queue
 - Green: you can merge it now (you have write access and GitHub says it can merge)
 - Red: a check failed, or the branch has a merge conflict
 - Orange: someone commented and is waiting on your reply

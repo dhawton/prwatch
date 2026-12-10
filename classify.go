@@ -9,6 +9,7 @@ import (
 type Color string
 
 const (
+	Queued Color = "queued" // in the merge queue
 	Red    Color = "red"    // CI failed or merge conflict
 	Orange Color = "orange" // someone commented and waits on your reply
 	Yellow Color = "yellow" // waiting on review or CI
@@ -17,21 +18,23 @@ const (
 	Blue   Color = "blue"   // merged recently
 )
 
-// rank is the page order: ready to merge, failures, replies, waiting, drafts, merged.
+// rank is the page order: merging, ready to merge, failures, replies, waiting, drafts, merged.
 func (c Color) rank() int {
 	switch c {
-	case Green:
+	case Queued:
 		return 0
-	case Red:
+	case Green:
 		return 1
-	case Orange:
+	case Red:
 		return 2
-	case Yellow:
+	case Orange:
 		return 3
-	case Gray:
+	case Yellow:
 		return 4
+	case Gray:
+		return 5
 	}
-	return 5
+	return 6
 }
 
 // withReply turns a green or yellow PR orange when someone waits on your
@@ -92,6 +95,9 @@ func Classify(pr openPR, reviewGates map[string]bool) (Color, string) {
 		}
 	}
 
+	if q := pr.MergeQueueEntry; q != nil {
+		return Queued, fmt.Sprintf("in merge queue\n#%d in line", q.Position)
+	}
 	// A draft stays gray whatever its state; the detail says what's wrong.
 	if pr.IsDraft {
 		switch {

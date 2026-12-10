@@ -34,6 +34,10 @@ func TestClassify(t *testing.T) {
 	conflict.Mergeable = "CONFLICTING"
 	draft := pr("APPROVED")
 	draft.IsDraft = true
+	queued := pr("APPROVED", run("merge-queue", "IN_PROGRESS", ""))
+	queued.MergeQueueEntry = &struct {
+		Position int `json:"position"`
+	}{Position: 2}
 	draftFailed := pr("", run("e2e", "COMPLETED", "FAILURE"))
 	draftFailed.IsDraft = true
 	behind := pr("APPROVED", run("build", "COMPLETED", "SUCCESS"))
@@ -90,6 +94,7 @@ func TestClassify(t *testing.T) {
 		{"failed check run", pr("APPROVED", run("e2e", "COMPLETED", "FAILURE"), run("lint", "COMPLETED", "SUCCESS")), Red, "CI failed\ne2e"},
 		{"failed status beats review", pr("REVIEW_REQUIRED", status("ci/prow/unit", "ERROR"), run("x", "COMPLETED", "TIMED_OUT")), Red, "CI failed\nci/prow/unit +1"},
 		{"conflict", conflict, Red, "merge conflict"},
+		{"in the merge queue", queued, Queued, "in merge queue\n#2 in line"},
 		{"draft", draft, Gray, "draft"},
 		{"draft stays gray when CI fails", draftFailed, Gray, "draft\nCI failed"},
 		{"changes requested", pr("CHANGES_REQUESTED"), Yellow, "changes requested"},
