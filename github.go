@@ -20,8 +20,9 @@ const graphqlURL = "https://api.github.com/graphql"
 
 // GitHub computes reviewDecision and mergeStateStatus on the fly, and one query
 // asking for all of it runs close to GitHub's 10 second limit (504). So we ask
-// in pieces: details and review state in parallel, then the slow merge state
-// only for the PRs that could be ready to merge.
+// in pieces: details and review state in parallel, then the check list only
+// for PRs whose checks have not all passed, then the slow merge state only
+// for the PRs that could be ready to merge.
 const detailQuery = `
 query($open: String!, $merged: String!) {
   rateLimit { cost remaining resetAt }
@@ -32,11 +33,10 @@ query($open: String!, $merged: String!) {
       repository { nameWithOwner viewerPermission }
       latestReviews(first: 30) { nodes { state submittedAt author { login } } }
       reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } } } }
-      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
-        __typename
-        ... on CheckRun { name status conclusion }
-        ... on StatusContext { context state description }
-      } } } } } }
+      commits(last: 1) { nodes { commit { committedDate
+        statusCheckRollup { state }
+        status { tide: context(name: "tide") { __typename context state description } }
+      } } }
     } }
   }
   merged: search(query: $merged, type: ISSUE, first: 50) {
@@ -50,6 +50,20 @@ query($open: String!) {
   open: search(query: $open, type: ISSUE, first: 100) {
     nodes { ... on PullRequest { id reviewDecision mergeable } }
   }
+}`
+
+// The full check list is heavy, so it is asked only for PRs whose checks
+// have not all passed.
+const checksQuery = `
+query($ids: [ID!]!) {
+  rateLimit { cost remaining resetAt }
+  nodes(ids: $ids) { ... on PullRequest { id
+    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+      __typename
+      ... on CheckRun { name status conclusion }
+      ... on StatusContext { context state description }
+    } } } } } }
+  } }
 }`
 
 const mergeStateQuery = `
@@ -146,10 +160,14 @@ type commitNode struct {
 	Commit struct {
 		CommittedDate     time.Time `json:"committedDate"`
 		StatusCheckRollup *rollup   `json:"statusCheckRollup"`
+		Status            *struct {
+			Tide *checkContext `json:"tide"`
+		} `json:"status"`
 	} `json:"commit"`
 }
 
 type rollup struct {
+	State    string `json:"state"`
 	Contexts struct {
 		Nodes []checkContext `json:"nodes"`
 	} `json:"contexts"`
@@ -160,6 +178,29 @@ func (p openPR) contexts() []checkContext {
 		return nil
 	}
 	return p.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.Nodes
+}
+
+// needsChecks reports whether the PR has checks that have not all passed.
+func (p openPR) needsChecks() bool {
+	if len(p.Commits.Nodes) == 0 || p.Commits.Nodes[0].Commit.StatusCheckRollup == nil {
+		return false
+	}
+	return p.Commits.Nodes[0].Commit.StatusCheckRollup.State != "SUCCESS"
+}
+
+// tide returns the head commit's tide status, or nil.
+func (p openPR) tide() *checkContext {
+	if len(p.Commits.Nodes) > 0 {
+		if s := p.Commits.Nodes[0].Commit.Status; s != nil && s.Tide != nil {
+			return s.Tide
+		}
+	}
+	for _, c := range p.contexts() {
+		if c.Typename == "StatusContext" && strings.EqualFold(c.Context, "tide") {
+			return &c
+		}
+	}
+	return nil
 }
 
 // awaitingReReview reports whether every reviewer who requested changes has
@@ -218,6 +259,16 @@ type reviewData struct {
 			Mergeable      string `json:"mergeable"`
 		} `json:"nodes"`
 	} `json:"open"`
+}
+
+type checksData struct {
+	RateLimit RateLimit `json:"rateLimit"`
+	Nodes     []struct {
+		ID      string `json:"id"`
+		Commits struct {
+			Nodes []commitNode `json:"nodes"`
+		} `json:"commits"`
+	} `json:"nodes"`
 }
 
 type mergeStateData struct {
@@ -396,6 +447,27 @@ func (g *GitHub) Fetch(ctx context.Context) ([]Row, RateLimit, error) {
 
 	markStacked(details.Open.Nodes)
 
+	var checkIDs []string
+	for id, pr := range byID {
+		if pr.needsChecks() {
+			checkIDs = append(checkIDs, id)
+		}
+	}
+	if len(checkIDs) > 0 {
+		var checks checksData
+		if err := g.gql(ctx, checksQuery, map[string]any{"ids": checkIDs}, &checks); err != nil {
+			return nil, rl, err
+		}
+		rl.add(checks.RateLimit)
+		for _, n := range checks.Nodes {
+			pr := byID[n.ID]
+			if pr == nil || len(n.Commits.Nodes) == 0 || n.Commits.Nodes[0].Commit.StatusCheckRollup == nil {
+				continue
+			}
+			pr.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts = n.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts
+		}
+	}
+
 	// Only PRs that pass everything else need the slow merge state.
 	var ids []string
 	for id, pr := range byID {
@@ -486,10 +558,6 @@ func (g *GitHub) tideMerging(pr openPR) bool {
 	if !match {
 		return false
 	}
-	for _, c := range pr.contexts() {
-		if c.Typename == "StatusContext" && strings.EqualFold(c.Context, "tide") {
-			return strings.HasPrefix(c.Description, "In merge pool")
-		}
-	}
-	return false
+	t := pr.tide()
+	return t != nil && strings.HasPrefix(t.Description, "In merge pool")
 }

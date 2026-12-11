@@ -121,6 +121,21 @@ func TestTideMerging(t *testing.T) {
 			t.Errorf("tideMerging(%s, %q) = %v, want %v", tt.repo, tt.desc, got, tt.want)
 		}
 	}
+
+	// All checks green: no check list, only the tide status from the detail query.
+	var p openPR
+	p.Repository.NameWithOwner = "istio/istio"
+	p.Commits.Nodes = []commitNode{{}}
+	p.Commits.Nodes[0].Commit.StatusCheckRollup = &rollup{State: "SUCCESS"}
+	p.Commits.Nodes[0].Commit.Status = &struct {
+		Tide *checkContext `json:"tide"`
+	}{Tide: &checkContext{Typename: "StatusContext", Context: "tide", State: "SUCCESS", Description: "In merge pool."}}
+	if p.needsChecks() {
+		t.Error("needsChecks on an all-green PR = true, want false")
+	}
+	if !g.tideMerging(p) {
+		t.Error("tideMerging from the tide status = false, want true")
+	}
 }
 
 func TestAck(t *testing.T) {
